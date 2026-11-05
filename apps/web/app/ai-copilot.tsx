@@ -58,6 +58,7 @@ type Props = {
   selectedPaper?: BoardPaper | null;
   onClearSelectedPaper?: () => void;
   onApplyPlan: (blocks: SuggestedBlock[], targetDate: string) => void;
+  onApplyRoutine?: (dates: Record<string, string>, examTime?: string) => void;
 };
 
 export default function AiCopilot({
@@ -67,6 +68,7 @@ export default function AiCopilot({
   selectedPaper,
   onClearSelectedPaper,
   onApplyPlan,
+  onApplyRoutine,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState<{

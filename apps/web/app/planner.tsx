@@ -126,11 +126,12 @@ export default function Planner({
     [notice, setNotice] = useState(""),
     [replace, setReplace] = useState(false);
   const [subjectEditor, setSubjectEditor] = useState<Subject | "new" | null>(
-      null,
-    ),
+    null,
+  ),
     [sessionEditor, setSessionEditor] = useState<ExamSession | "new" | null>(
       null,
     ),
+    [routineEditor, setRoutineEditor] = useState(false),
     [topicEditor, setTopicEditor] = useState(false),
     [targetEditor, setTargetEditor] = useState(false);
   const [imported, setImported] = useState<WorkspaceState | null>(null);
@@ -168,6 +169,53 @@ export default function Planner({
     });
     setNotice(`Applied ${blocks.length} AI study block(s) to ${targetDate}!`);
   };
+
+  const handleSaveRoutine = (
+    dates: Record<string, string>,
+    examTime: string,
+    extraSubjects?: Subject[],
+  ) => {
+    mutateWorkspace((w) => ({
+      ...w,
+      sessions: w.sessions.map((ses) => {
+        if (ses.id !== w.activeSessionId) return ses;
+        let sState = ses.state;
+        if (extraSubjects && extraSubjects.length > 0) {
+          const existingCodes = new Set(
+            sState.subjects.map((s) => s.code.trim().toUpperCase()),
+          );
+          const toAdd = extraSubjects.filter(
+            (s) => !existingCodes.has(s.code.trim().toUpperCase()),
+          );
+          sState = {
+            ...sState,
+            subjects: [...sState.subjects, ...toAdd],
+            selected: Array.from(
+              new Set([...sState.selected, ...toAdd.map((s) => s.id)]),
+            ),
+          };
+        }
+        return {
+          ...ses,
+          examTime: examTime.trim() || ses.examTime,
+          state: {
+            ...sState,
+            dates: {
+              ...sState.dates,
+              ...dates,
+            },
+          },
+        };
+      }),
+    }));
+    setNotice("Exam routine saved successfully.");
+    setRoutineEditor(false);
+  };
+
+  const handleLoadStandardSubjects = (semesterNumber: number) => {
+    mutate((p) => loadStandardSubjects(p, semesterNumber));
+    setNotice(`Loaded standard BCA Semester ${semesterNumber} subjects.`);
+  };
   const key = `bca-planner-pending-${userKey}`;
   async function signOut() {
     try {
@@ -199,7 +247,7 @@ export default function Planner({
           next = decodeWorkspace(backup.state);
           recovered = true;
         }
-      } catch {}
+      } catch { }
       revision.current = data.revision;
       current.current = next;
       setWorkspace(next);
@@ -230,7 +278,7 @@ export default function Planner({
         key,
         JSON.stringify({ revision: revision.current, state: next }),
       );
-    } catch {}
+    } catch { }
   }
   function mutate(fn: (s: PlannerState) => PlannerState) {
     mutateWorkspace((w) => ({
@@ -282,7 +330,7 @@ export default function Planner({
           dirty.current = false;
           try {
             localStorage.removeItem(key);
-          } catch {}
+          } catch { }
           setSync("saved");
         } else {
           try {
@@ -293,7 +341,7 @@ export default function Planner({
                 state: current.current,
               }),
             );
-          } catch {}
+          } catch { }
           setSync("pending");
         }
         setError("");
@@ -327,7 +375,7 @@ export default function Planner({
           setWorkspace(next);
           setSync("saved");
         }
-      } catch {}
+      } catch { }
     }
     const unload = (e: BeforeUnloadEvent) => {
       if (dirty.current) {
@@ -619,7 +667,7 @@ export default function Planner({
                     onClick={() => {
                       try {
                         localStorage.removeItem(key);
-                      } catch {}
+                      } catch { }
                       generation.current++;
                       load();
                     }}
@@ -752,14 +800,14 @@ export default function Planner({
                     <div className="stat-value">
                       {next
                         ? Math.round(
-                            (availableMinutes(
-                              today,
-                              state.dates[next.id],
-                              state,
-                            ) /
-                              60) *
-                              10,
-                          ) / 10
+                          (availableMinutes(
+                            today,
+                            state.dates[next.id],
+                            state,
+                          ) /
+                            60) *
+                          10,
+                        ) / 10
                         : 0}
                       <small>hours left</small>
                     </div>
@@ -1388,16 +1436,16 @@ export default function Planner({
                         t.title.toLowerCase().includes(filter.toLowerCase()) &&
                         (!onlyOpen || state.topics[t.id] !== 2),
                     ).length === 0 && (
-                      <div className="empty-plan">
-                        <CheckCheck size={28} />
-                        <h3>
-                          {onlyOpen && !filter
-                            ? "All topics are ready. Keep practising!"
-                            : "No matching topics"}
-                        </h3>
-                        <p>Change the search or revision filter to see more.</p>
-                      </div>
-                    )}
+                        <div className="empty-plan">
+                          <CheckCheck size={28} />
+                          <h3>
+                            {onlyOpen && !filter
+                              ? "All topics are ready. Keep practising!"
+                              : "No matching topics"}
+                          </h3>
+                          <p>Change the search or revision filter to see more.</p>
+                        </div>
+                      )}
                     <div className="source-note">
                       <BookOpen size={15} />
                       <p>
@@ -1412,287 +1460,346 @@ export default function Planner({
                 </div>
               </>
             )}
-            {view === "routine" && SUBJECTS.length > 0 && (
+            {view === "routine" && (
               <>
-                <div className="page-heading">
-                  <div>
-                    <div className="eyebrow">THE ROAD TO YOUR FINISH LINE</div>
-                    <h1>
-                      Your exams. A clear path<span>.</span>
-                    </h1>
-                    <p>
-                      Semester {session.semester} · {session.examTime} · Nepal
-                      time. Dates below use the English (AD) calendar.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="routine-goal routine-goal-button"
-                    onClick={() => setTargetEditor(true)}
-                    title="Click to modify or reset target scores per paper"
-                  >
-                    <Target size={16} />
-                    {targetDisplay} / 60 per paper
-                    <Pencil size={12} style={{ marginLeft: 4 }} />
-                  </button>
-                </div>
-                <div className="routine-intro">
-                  <CalendarDays size={24} />
-                  <div>
-                    <strong>
-                      {firstScheduled
-                        ? `Your first paper starts ${bsLongLabel(state.dates[firstScheduled.id])}.`
-                        : "Add dates when your exam routine is announced."}
-                    </strong>
-                    <p>
-                      Normal study days: {mins(state.dailyMinutes)}. Exam days:
-                      up to {mins(state.examMinutes)} of optional light review.
-                      Breaks are extra.
-                    </p>
-                  </div>
-                  <button
-                    className="text-button"
-                    onClick={() => setSettings(true)}
-                  >
-                    Adjust hours
-                    <ArrowRight size={15} />
-                  </button>
-                </div>
-                <section className="routine-list">
-                  {[...SUBJECTS]
-                    .sort((a, b) =>
-                      (state.dates[a.id] || "9999").localeCompare(
-                        state.dates[b.id] || "9999",
-                      ),
-                    )
-                    .map((s, i) => {
-                      const d = state.dates[s.id],
-                        remaining = d ? daysBetween(today, d) : Infinity,
-                        isSelected = state.selected.includes(s.id),
-                        mock = state.mocks[s.id];
-                      return (
-                        <article
-                          className={`panel routine-card ${remaining < 0 ? "past-exam" : ""}`}
-                          key={s.id}
+                {SUBJECTS.length > 0 ? (
+                  <>
+                    <div className="page-heading">
+                      <div>
+                        <div className="eyebrow">THE ROAD TO YOUR FINISH LINE</div>
+                        <h1>
+                          Your exams. A clear path<span>.</span>
+                        </h1>
+                        <p>
+                          Semester {session.semester} · {session.examTime} · Nepal
+                          time. Dates below use the English (AD) calendar.
+                        </p>
+                      </div>
+                      <div className="routine-head-actions">
+                        <button
+                          type="button"
+                          className="button primary"
+                          onClick={() => setRoutineEditor(true)}
+                          title="Manage exam dates, timing, and subjects"
                         >
-                          <div className="timeline-number">
-                            {String(i + 1).padStart(2, "0")}
-                          </div>
-                          <div className="routine-subject">
-                            <span
-                              className="eyebrow"
-                              style={{ color: s.color }}
+                          <CalendarDays size={16} />
+                          Set / Edit Routine
+                        </button>
+                        <button
+                          type="button"
+                          className="button outline"
+                          onClick={() => setSubjectEditor("new")}
+                          title="Add a subject to this routine"
+                        >
+                          <Plus size={16} />
+                          Add Subject
+                        </button>
+                        <button
+                          type="button"
+                          className="routine-goal routine-goal-button"
+                          onClick={() => setTargetEditor(true)}
+                          title="Click to modify or reset target scores per paper"
+                        >
+                          <Target size={16} />
+                          {targetDisplay} / 60
+                          <Pencil size={12} style={{ marginLeft: 4 }} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="routine-intro">
+                      <CalendarDays size={24} />
+                      <div>
+                        <strong>
+                          {firstScheduled
+                            ? `Your first paper starts ${bsLongLabel(state.dates[firstScheduled.id])}.`
+                            : "Add dates when your exam routine is announced."}
+                        </strong>
+                        <p>
+                          Normal study days: {mins(state.dailyMinutes)}. Exam days:
+                          up to {mins(state.examMinutes)} of optional light review.
+                          Breaks are extra.
+                        </p>
+                      </div>
+                      <button
+                        className="text-button"
+                        onClick={() => setSettings(true)}
+                      >
+                        Adjust hours
+                        <ArrowRight size={15} />
+                      </button>
+                    </div>
+                    <section className="routine-list">
+                      {[...SUBJECTS]
+                        .sort((a, b) =>
+                          (state.dates[a.id] || "9999").localeCompare(
+                            state.dates[b.id] || "9999",
+                          ),
+                        )
+                        .map((s, i) => {
+                          const d = state.dates[s.id],
+                            remaining = d ? daysBetween(today, d) : Infinity,
+                            isSelected = state.selected.includes(s.id),
+                            mock = state.mocks[s.id];
+                          return (
+                            <article
+                              className={`panel routine-card ${remaining < 0 ? "past-exam" : ""}`}
+                              key={s.id}
                             >
-                              {s.code}
-                              {!isSelected ? " · PAUSED" : ""}
-                            </span>
-                            <h2>{s.name}</h2>
-                            <p>
-                              {bsLabel(d).startsWith("Mangsir") ? (
-                                <>
-                                  {bsLongLabel(d)} <span>·</span>{" "}
-                                  {dateLabel(d, true)}
-                                </>
-                              ) : (
-                                dateLabel(d, true)
-                              )}
-                            </p>
-                            <span className="exam-time">
-                              <Clock3 size={13} />
-                              {session.examTime} · 60 marks
-                            </span>
-                          </div>
-                          <div className="routine-metrics">
-                            <strong>
-                              {!d
-                                ? "Date TBA"
-                                : remaining < 0
-                                  ? "Finished"
-                                  : remaining === 0
-                                    ? "Today"
-                                    : `${remaining} days`}
-                            </strong>
-                            <span>
-                              {!d
-                                ? "Plan topics before dates are announced."
-                                : remaining > 0
-                                  ? `${mins(availableMinutes(today, d, state))} shared prep capacity`
-                                  : "Take a breath. Then look ahead."}
-                            </span>
-                            <Meter
-                              value={coverage(s, state) * 100}
-                              color={s.color}
-                            />
-                            <small>
-                              {Math.round(coverage(s, state) * 100)}% topics
-                              ready
-                            </small>
-                          </div>
-                          <div className="routine-actions">
-                            <label>
-                              Exam date (AD)
-                              <input
-                                aria-label={`${s.name} exam date`}
-                                type="date"
-                                min="2020-01-01"
-                                max="2099-12-31"
-                                value={d}
-                                onInput={(e) => {
-                                  const value = e.currentTarget.value;
-                                  if (!value || e.currentTarget.validity.valid)
-                                    mutate((p) => ({
-                                      ...p,
-                                      dates: { ...p.dates, [s.id]: value },
-                                    }));
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Target / 60
-                              <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                                <input
-                                  aria-label={`${s.name} target score`}
-                                  type="number"
-                                  min={1}
-                                  max={60}
-                                  step={1}
-                                  placeholder={String(DEFAULT_TARGET)}
-                                  value={state.targets?.[s.id] ?? DEFAULT_TARGET}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    if (val === "") {
-                                      mutate((p) => {
-                                        const nextTargets = { ...p.targets };
-                                        delete nextTargets[s.id];
-                                        return { ...p, targets: nextTargets };
-                                      });
-                                      return;
-                                    }
-                                    const n = Number(val);
-                                    if (
-                                      Number.isInteger(n) &&
-                                      n >= 1 &&
-                                      n <= 60
-                                    ) {
-                                      mutate((p) => ({
-                                        ...p,
-                                        targets: {
-                                          ...p.targets,
-                                          [s.id]: n,
-                                        },
-                                      }));
-                                    }
-                                  }}
-                                />
-                                {state.targets?.[s.id] !== undefined &&
-                                  state.targets[s.id] !== DEFAULT_TARGET && (
-                                    <button
-                                      type="button"
-                                      className="icon-button"
-                                      title="Reset target to default 45"
-                                      aria-label={`Reset ${s.name} target to default`}
-                                      onClick={() => {
-                                        mutate((p) => {
-                                          const nextTargets = { ...p.targets };
-                                          delete nextTargets[s.id];
-                                          return { ...p, targets: nextTargets };
-                                        });
-                                      }}
-                                    >
-                                      <RotateCcw size={13} />
-                                    </button>
-                                  )}
+                              <div className="timeline-number">
+                                {String(i + 1).padStart(2, "0")}
                               </div>
-                            </label>
-                            <label>
-                              Latest mock / 60
-                              <input
-                                aria-label={`${s.name} mock score`}
-                                type="number"
-                                min={0}
-                                max={60}
-                                step={1}
-                                placeholder="Not yet"
-                                value={mock ?? ""}
-                                onChange={(e) => {
-                                  const n =
-                                    e.target.value === ""
-                                      ? undefined
-                                      : Number(e.target.value);
-                                  if (
-                                    n === undefined ||
-                                    (Number.isInteger(n) && n >= 0 && n <= 60)
-                                  )
-                                    mutate((p) => ({
-                                      ...p,
-                                      mocks: { ...p.mocks, [s.id]: n },
-                                    }));
-                                }}
-                              />
-                            </label>
-                            <button
-                              className="text-button edit-subject-link"
-                              onClick={() => setSubjectEditor(s)}
-                            >
-                              <Pencil size={12} />
-                              Edit subject
-                            </button>
-                            {mock !== undefined && (
-                              <small
-                                className={
-                                  mock >= (state.targets?.[s.id] ?? DEFAULT_TARGET)
-                                    ? "mock-good"
-                                    : "mock-review"
-                                }
-                              >
-                                {mock >= (state.targets?.[s.id] ?? DEFAULT_TARGET)
-                                  ? "Practice goal reached"
-                                  : `${(state.targets?.[s.id] ?? DEFAULT_TARGET) - mock} marks to your ${(state.targets?.[s.id] ?? DEFAULT_TARGET)}+ practice goal`}
-                              </small>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                </section>
-                <section className="panel gap-guide">
-                  <h2>Use the gaps well.</h2>
-                  <div className="gap-grid">
-                    {[...SUBJECTS]
-                      .filter((s) => state.dates[s.id])
-                      .sort((a, b) =>
-                        state.dates[a.id].localeCompare(state.dates[b.id]),
-                      )
-                      .map((s, i, sorted) => {
-                        const prev = sorted[i - 1];
-                        return (
-                          <div key={s.id}>
-                            <span
-                              className="dot"
-                              style={{ background: s.color }}
-                            />
-                            <strong>{s.short}</strong>
-                            <span>
-                              {prev
-                                ? `${Math.max(0, daysBetween(state.dates[prev.id], state.dates[s.id]) - 1)} full gap days`
-                                : "First scheduled paper"}
-                            </span>
-                            <p>
-                              Practise past questions, use closed-book recall
-                              and revisit your error log.
-                            </p>
-                          </div>
-                        );
-                      })}
+                              <div className="routine-subject">
+                                <span
+                                  className="eyebrow"
+                                  style={{ color: s.color }}
+                                >
+                                  {s.code}
+                                  {!isSelected ? " · PAUSED" : ""}
+                                </span>
+                                <h2>{s.name}</h2>
+                                <p>
+                                  {bsLabel(d).startsWith("Mangsir") ? (
+                                    <>
+                                      {bsLongLabel(d)} <span>·</span>{" "}
+                                      {dateLabel(d, true)}
+                                    </>
+                                  ) : (
+                                    dateLabel(d, true)
+                                  )}
+                                </p>
+                                <span className="exam-time">
+                                  <Clock3 size={13} />
+                                  {session.examTime} · 60 marks
+                                </span>
+                              </div>
+                              <div className="routine-metrics">
+                                <strong>
+                                  {!d
+                                    ? "Date TBA"
+                                    : remaining < 0
+                                      ? "Finished"
+                                      : remaining === 0
+                                        ? "Today"
+                                        : `${remaining} days`}
+                                </strong>
+                                <span>
+                                  {!d
+                                    ? "Plan topics before dates are announced."
+                                    : remaining > 0
+                                      ? `${mins(availableMinutes(today, d, state))} shared prep capacity`
+                                      : "Take a breath. Then look ahead."}
+                                </span>
+                                <Meter
+                                  value={coverage(s, state) * 100}
+                                  color={s.color}
+                                />
+                                <small>
+                                  {Math.round(coverage(s, state) * 100)}% topics
+                                  ready
+                                </small>
+                              </div>
+                              <div className="routine-actions">
+                                <label>
+                                  Exam date (AD)
+                                  <input
+                                    aria-label={`${s.name} exam date`}
+                                    type="date"
+                                    min="2020-01-01"
+                                    max="2099-12-31"
+                                    value={d}
+                                    onInput={(e) => {
+                                      const value = e.currentTarget.value;
+                                      if (!value || e.currentTarget.validity.valid)
+                                        mutate((p) => ({
+                                          ...p,
+                                          dates: { ...p.dates, [s.id]: value },
+                                        }));
+                                    }}
+                                  />
+                                </label>
+                                <label>
+                                  Target / 60
+                                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                                    <input
+                                      aria-label={`${s.name} target score`}
+                                      type="number"
+                                      min={1}
+                                      max={60}
+                                      step={1}
+                                      placeholder={String(DEFAULT_TARGET)}
+                                      value={state.targets?.[s.id] ?? DEFAULT_TARGET}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val === "") {
+                                          mutate((p) => {
+                                            const nextTargets = { ...p.targets };
+                                            delete nextTargets[s.id];
+                                            return { ...p, targets: nextTargets };
+                                          });
+                                          return;
+                                        }
+                                        const n = Number(val);
+                                        if (
+                                          Number.isInteger(n) &&
+                                          n >= 1 &&
+                                          n <= 60
+                                        ) {
+                                          mutate((p) => ({
+                                            ...p,
+                                            targets: {
+                                              ...p.targets,
+                                              [s.id]: n,
+                                            },
+                                          }));
+                                        }
+                                      }}
+                                    />
+                                    {state.targets?.[s.id] !== undefined &&
+                                      state.targets[s.id] !== DEFAULT_TARGET && (
+                                        <button
+                                          type="button"
+                                          className="icon-button"
+                                          title="Reset target to default 45"
+                                          aria-label={`Reset ${s.name} target to default`}
+                                          onClick={() => {
+                                            mutate((p) => {
+                                              const nextTargets = { ...p.targets };
+                                              delete nextTargets[s.id];
+                                              return { ...p, targets: nextTargets };
+                                            });
+                                          }}
+                                        >
+                                          <RotateCcw size={13} />
+                                        </button>
+                                      )}
+                                  </div>
+                                </label>
+                                <label>
+                                  Latest mock / 60
+                                  <input
+                                    aria-label={`${s.name} mock score`}
+                                    type="number"
+                                    min={0}
+                                    max={60}
+                                    step={1}
+                                    placeholder="Not yet"
+                                    value={mock ?? ""}
+                                    onChange={(e) => {
+                                      const n =
+                                        e.target.value === ""
+                                          ? undefined
+                                          : Number(e.target.value);
+                                      if (
+                                        n === undefined ||
+                                        (Number.isInteger(n) && n >= 0 && n <= 60)
+                                      )
+                                        mutate((p) => ({
+                                          ...p,
+                                          mocks: { ...p.mocks, [s.id]: n },
+                                        }));
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  className="text-button edit-subject-link"
+                                  onClick={() => setSubjectEditor(s)}
+                                >
+                                  <Pencil size={12} />
+                                  Edit subject
+                                </button>
+                                {mock !== undefined && (
+                                  <small
+                                    className={
+                                      mock >= (state.targets?.[s.id] ?? DEFAULT_TARGET)
+                                        ? "mock-good"
+                                        : "mock-review"
+                                    }
+                                  >
+                                    {mock >= (state.targets?.[s.id] ?? DEFAULT_TARGET)
+                                      ? "Practice goal reached"
+                                      : `${(state.targets?.[s.id] ?? DEFAULT_TARGET) - mock} marks to your ${(state.targets?.[s.id] ?? DEFAULT_TARGET)}+ practice goal`}
+                                  </small>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                    </section>
+                    <section className="panel gap-guide">
+                      <h2>Use the gaps well.</h2>
+                      <div className="gap-grid">
+                        {[...SUBJECTS]
+                          .filter((s) => state.dates[s.id])
+                          .sort((a, b) =>
+                            state.dates[a.id].localeCompare(state.dates[b.id]),
+                          )
+                          .map((s, i, sorted) => {
+                            const prev = sorted[i - 1];
+                            return (
+                              <div key={s.id}>
+                                <span
+                                  className="dot"
+                                  style={{ background: s.color }}
+                                />
+                                <strong>{s.short}</strong>
+                                <span>
+                                  {prev
+                                    ? `${Math.max(0, daysBetween(state.dates[prev.id], state.dates[s.id]) - 1)} full gap days`
+                                    : "First scheduled paper"}
+                                </span>
+                                <p>
+                                  Practise past questions, use closed-book recall
+                                  and revisit your error log.
+                                </p>
+                              </div>
+                            );
+                          })}
+                      </div>
+                      <p className="source-caption">
+                        {session.id === "semester-4"
+                          ? "The original fourth-semester routine is preserved from your uploaded TU notice."
+                          : "Enter dates from your own semester’s official routine when it is announced."}{" "}
+                        Shared prep capacity is one time pool within this exam
+                        session, excluding each paper’s date.
+                      </p>
+                    </section>
+                  </>
+                ) : (
+                  <div className="panel routine-empty-box">
+                    <CalendarDays size={38} className="routine-empty-icon" />
+                    <h2>No Exam Routine for Semester {session.semester}</h2>
+                    <p>
+                      Set up your exam routine by loading standard BCA Semester{" "}
+                      {session.semester} subjects or creating custom papers.
+                    </p>
+                    <div className="routine-empty-buttons">
+                      <button
+                        type="button"
+                        className="button primary"
+                        onClick={() => handleLoadStandardSubjects(session.semester)}
+                      >
+                        <Download size={16} />
+                        Load Standard BCA Semester {session.semester} Subjects
+                      </button>
+                      <button
+                        type="button"
+                        className="button outline"
+                        onClick={() => setRoutineEditor(true)}
+                      >
+                        <CalendarDays size={16} />
+                        Set Routine & Dates
+                      </button>
+                      <button
+                        type="button"
+                        className="button outline"
+                        onClick={() => setSubjectEditor("new")}
+                      >
+                        <Plus size={16} />
+                        Add Single Subject
+                      </button>
+                    </div>
                   </div>
-                  <p className="source-caption">
-                    {session.id === "semester-4"
-                      ? "The original fourth-semester routine is preserved from your uploaded TU notice."
-                      : "Enter dates from your own semester’s official routine when it is announced."}{" "}
-                    Shared prep capacity is one time pool within this exam
-                    session, excluding each paper’s date.
-                  </p>
-                </section>
+                )}
               </>
             )}
             {view === "semesters" && (
@@ -2151,9 +2258,9 @@ export default function Planner({
                 Math.max(
                   0,
                   budget -
-                    blocks
-                      .filter((b) => b.id !== editor.id)
-                      .reduce((n, b) => n + b.minutes, 0),
+                  blocks
+                    .filter((b) => b.id !== editor.id)
+                    .reduce((n, b) => n + b.minutes, 0),
                 ),
               )}{" "}
               available for this block.
@@ -2248,13 +2355,13 @@ export default function Planner({
               return subjectEditor === "new"
                 ? addSubject(p, subject, targetScore)
                 : {
-                    ...p,
-                    subjects: p.subjects.map((x) =>
-                      x.id === subject.id ? subject : x,
-                    ),
-                    dates: { ...p.dates, [subject.id]: subject.date },
-                    targets: nextTargets,
-                  };
+                  ...p,
+                  subjects: p.subjects.map((x) =>
+                    x.id === subject.id ? subject : x,
+                  ),
+                  dates: { ...p.dates, [subject.id]: subject.date },
+                  targets: nextTargets,
+                };
             });
             setActive(subject.id);
             setSubjectEditor(null);
@@ -2293,15 +2400,31 @@ export default function Planner({
               activeSessionId: id,
               sessions:
                 sessionEditor === "new"
-                  ? [...w.sessions, { ...data, id, state: emptyState() }]
+                  ? [
+                    ...w.sessions,
+                    {
+                      ...data,
+                      id,
+                      state: loadStandardSubjects(emptyState(), data.semester),
+                    },
+                  ]
                   : w.sessions.map((x) =>
-                      x.id === id ? { ...x, ...data } : x,
-                    ),
+                    x.id === id ? { ...x, ...data } : x,
+                  ),
             }));
             setSessionEditor(null);
             setView("semesters");
             setNotice("Exam session saved.");
           }}
+        />
+      )}
+      {routineEditor && (
+        <RoutineDialog
+          session={session}
+          state={state}
+          onClose={() => setRoutineEditor(false)}
+          onSave={handleSaveRoutine}
+          onLoadStandard={handleLoadStandardSubjects}
         />
       )}
       {topicEditor && activeSubject && (
@@ -2328,10 +2451,10 @@ export default function Planner({
                   ...x,
                   units: exists
                     ? x.units.map((u) =>
-                        u.title === unit
-                          ? { ...u, topics: [...u.topics, topic] }
-                          : u,
-                      )
+                      u.title === unit
+                        ? { ...u, topics: [...u.topics, topic] }
+                        : u,
+                    )
                     : [...x.units, { title: unit, topics: [topic] }],
                 };
               }),
@@ -2369,6 +2492,9 @@ export default function Planner({
         selectedPaper={selectedPaperForAi}
         onClearSelectedPaper={() => setSelectedPaperForAi(null)}
         onApplyPlan={handleApplyAiPlan}
+        onApplyRoutine={(dates, examTime) =>
+          handleSaveRoutine(dates, examTime || "")
+        }
       />
     </div>
   );
@@ -2532,15 +2658,15 @@ function SubjectDialog({
                 subject?.units ||
                 (topicNames.length
                   ? [
-                      {
-                        title: "My syllabus",
-                        topics: topicNames.map((title) => ({
-                          id: newId(),
-                          title,
-                          high: false,
-                        })),
-                      },
-                    ]
+                    {
+                      title: "My syllabus",
+                      topics: topicNames.map((title) => ({
+                        id: newId(),
+                        title,
+                        high: false,
+                      })),
+                    },
+                  ]
                   : []),
             },
             parsedTarget,
@@ -2939,6 +3065,331 @@ function SessionDialog({
           </button>
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+function RoutineDialog({
+  session,
+  state,
+  onClose,
+  onSave,
+  onLoadStandard,
+}: {
+  session: ExamSession;
+  state: PlannerState;
+  onClose: () => void;
+  onSave: (
+    dates: Record<string, string>,
+    examTime: string,
+    extraSubjects?: Subject[],
+  ) => void;
+  onLoadStandard: (semester: number) => void;
+}) {
+  const [examTime, setExamTime] = useState(
+    session.examTime === "Time not announced" ? "" : session.examTime,
+  );
+  const [dates, setDates] = useState<Record<string, string>>({
+    ...state.dates,
+  });
+  const firstFoundDate = state.subjects.find((s) => state.dates[s.id])
+    ? state.dates[state.subjects.find((s) => state.dates[s.id])!.id]
+    : "";
+  const [startDate, setStartDate] = useState(firstFoundDate);
+  const [gapDays, setGapDays] = useState(2);
+  const [extraSubjects, setExtraSubjects] = useState<Subject[]>([]);
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customCode, setCustomCode] = useState("");
+  const [customShort, setCustomShort] = useState("");
+  const [customDate, setCustomDate] = useState("");
+
+  const allSubjects = [...state.subjects, ...extraSubjects];
+  const standardList = BCA_CURRICULUM.filter(
+    (b) => b.semester === session.semester,
+  );
+  const existingCodes = new Set(
+    allSubjects.map((s) => s.code.trim().toUpperCase()),
+  );
+  const missingCount = standardList.filter(
+    (b) => !existingCodes.has(b.code.trim().toUpperCase()),
+  ).length;
+
+  const handleAutoSchedule = () => {
+    if (!startDate) return;
+    const nextDates = { ...dates };
+    let current = startDate;
+    for (let i = 0; i < allSubjects.length; i++) {
+      const s = allSubjects[i];
+      nextDates[s.id] = current;
+      current = addDays(current, gapDays + 1);
+    }
+    setDates(nextDates);
+  };
+
+  const handleAddCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customName.trim() || !customCode.trim()) return;
+    const id = `custom-${newId()}`;
+    const newSub: Subject = {
+      id,
+      name: customName.trim(),
+      code: customCode.trim().toUpperCase(),
+      short:
+        customShort.trim().toUpperCase() ||
+        customCode.trim().slice(0, 4).toUpperCase(),
+      date: customDate,
+      color: "#4c7d9f",
+      units: [],
+    };
+    setExtraSubjects((prev) => [...prev, newSub]);
+    if (customDate) {
+      setDates((prev) => ({ ...prev, [id]: customDate }));
+    }
+    setCustomName("");
+    setCustomCode("");
+    setCustomShort("");
+    setCustomDate("");
+    setShowAddCustom(false);
+  };
+
+  return (
+    <Dialog
+      title={`Exam Routine · Semester ${session.semester}`}
+      onClose={onClose}
+    >
+      <p className="dialog-description">
+        Manage exam dates and timing for Semester {session.semester}. You can
+        enter dates individually or use the auto-schedule helper.
+      </p>
+      <div className="routine-dialog-content">
+        <label className="form-label">
+          Daily Exam Timing
+          <input
+            type="text"
+            placeholder="e.g. 12:00 PM – 3:00 PM or 7:00 AM – 10:00 AM"
+            value={examTime}
+            onChange={(e) => setExamTime(e.target.value)}
+          />
+        </label>
+
+        {allSubjects.length > 0 && (
+          <div className="panel routine-auto-panel">
+            <div className="routine-auto-header">
+              <Sparkles size={16} />
+              <strong>Quick Auto-Schedule with Gap Days</strong>
+            </div>
+            <p className="dialog-description" style={{ marginBottom: 8 }}>
+              Select your first exam date and standard gap days to automatically
+              calculate the full routine.
+            </p>
+            <div className="routine-auto-row">
+              <label>
+                First exam date
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
+              </label>
+              <label>
+                Gap days
+                <select
+                  value={gapDays}
+                  onChange={(e) => setGapDays(Number(e.target.value))}
+                >
+                  <option value={1}>1 Gap Day</option>
+                  <option value={2}>2 Gap Days (Standard TU)</option>
+                  <option value={3}>3 Gap Days</option>
+                  <option value={4}>4 Gap Days</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button outline"
+                disabled={!startDate}
+                onClick={handleAutoSchedule}
+              >
+                Auto-Fill Dates
+              </button>
+            </div>
+          </div>
+        )}
+
+        {missingCount > 0 && (
+          <div className="routine-missing-alert">
+            <span>
+              Semester {session.semester} has {missingCount} standard subject(s)
+              not yet loaded into this session.
+            </span>
+            <button
+              type="button"
+              className="button soft small"
+              onClick={() => {
+                onLoadStandard(session.semester);
+                onClose();
+              }}
+            >
+              <Download size={14} />
+              Load Standard Subjects
+            </button>
+          </div>
+        )}
+
+        <div className="routine-table-container">
+          <table className="routine-edit-table">
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>Course Code</th>
+                <th>Exam Date</th>
+                <th>Shortcut</th>
+              </tr>
+            </thead>
+            <tbody>
+              {allSubjects.map((sub, idx) => {
+                const prev = allSubjects[idx - 1];
+                const prevDate = prev ? dates[prev.id] : "";
+                return (
+                  <tr key={sub.id}>
+                    <td>
+                      <div className="routine-edit-sub-name">
+                        <span
+                          className="dot"
+                          style={{ background: sub.color }}
+                        />
+                        <div>
+                          <strong>{sub.name}</strong>
+                          <small style={{ marginLeft: 4 }}>
+                            ({sub.short})
+                          </small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span className="subject-code-tag">{sub.code}</span>
+                    </td>
+                    <td>
+                      <input
+                        type="date"
+                        className="routine-date-input"
+                        value={dates[sub.id] || ""}
+                        onChange={(e) =>
+                          setDates((prev) => ({
+                            ...prev,
+                            [sub.id]: e.target.value,
+                          }))
+                        }
+                      />
+                    </td>
+                    <td>
+                      {prevDate && (
+                        <button
+                          type="button"
+                          className="button text-button small"
+                          title="Schedule 3 days after previous paper"
+                          onClick={() =>
+                            setDates((prev) => ({
+                              ...prev,
+                              [sub.id]: addDays(prevDate, 3),
+                            }))
+                          }
+                        >
+                          +3d from prev
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {showAddCustom ? (
+          <form onSubmit={handleAddCustom} className="panel routine-add-sub-box">
+            <h4>Add Custom / Elective / Back Paper</h4>
+            <div className="routine-add-grid">
+              <label>
+                Subject Name
+                <input
+                  required
+                  placeholder="e.g. Cyber Law & Ethics"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                />
+              </label>
+              <label>
+                Course Code
+                <input
+                  required
+                  placeholder="e.g. CACS401"
+                  value={customCode}
+                  onChange={(e) => setCustomCode(e.target.value)}
+                />
+              </label>
+              <label>
+                Short Tag
+                <input
+                  placeholder="e.g. LAW"
+                  value={customShort}
+                  onChange={(e) => setCustomShort(e.target.value)}
+                />
+              </label>
+              <label>
+                Exam Date
+                <input
+                  type="date"
+                  value={customDate}
+                  onChange={(e) => setCustomDate(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="dialog-footer" style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="button outline small"
+                onClick={() => setShowAddCustom(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="button primary small">
+                Add Subject to Routine
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="text-button"
+            style={{ marginTop: 8 }}
+            onClick={() => setShowAddCustom(true)}
+          >
+            <Plus size={15} />
+            Add elective, back paper, or custom subject
+          </button>
+        )}
+      </div>
+
+      <div className="dialog-footer">
+        <button type="button" className="button outline" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="button primary"
+          onClick={() =>
+            onSave(
+              dates,
+              examTime.trim() || "Time not announced",
+              extraSubjects,
+            )
+          }
+        >
+          <Check size={16} />
+          Save Routine
+        </button>
+      </div>
     </Dialog>
   );
 }

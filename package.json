@@ -1,0 +1,36 @@
+{
+  "name": "study-sprint-next-mern",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "setup:check": "node scripts/check-setup.mjs",
+    "dev": "npm run build:shared && node scripts/dev.mjs",
+    "build:shared": "npm run build --workspace @studysprint/shared",
+    "build": "npm run build:shared && npm run build --workspace @studysprint/api && npm run build --workspace @studysprint/web",
+    "start": "node scripts/start.mjs",
+    "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run build:shared && npm run test --workspace @studysprint/api",
+    "test:integration": "npm run build:shared && npm run test:integration --workspace @studysprint/api",
+    "preview:test": "npm run build:shared && node scripts/preview-test.mjs",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,css,json}\" \"packages/**/*.{ts,json}\" \"scripts/*.mjs\" \"docs/*.md\" README.md package.json compose.yaml",
+    "test:ui": "npm run build:shared && node scripts/test-ui.mjs",
+    "check": "npm run typecheck && npm test && npm run test:ui && npm run build"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.8",
+    "@types/jsdom": "30.0.0",
+    "jsdom": "30.1.3",
+    "prettier": "3.9.10",
+    "tsx": "4.23.15"
+  }
+}

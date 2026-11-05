@@ -1,0 +1,6 @@
+.env
+node_modules
+.env.development.local
+.env.local
+.env.production.local
+.env.test.local

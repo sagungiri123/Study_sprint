@@ -33,6 +33,7 @@ import {
   Files,
   LogOut,
   Upload,
+  BarChart3,
 } from "lucide-react";
 import {
   freshWorkspace,
@@ -71,6 +72,7 @@ import {
 import Dialog from "./dialog";
 import PastPapers from "./past-papers";
 import AiCopilot, { type SuggestedBlock } from "./ai-copilot";
+import Analytics from "./analytics";
 import type { BoardPaper } from "../lib/papers";
 import { decodeWorkspace } from "../lib/validation";
 
@@ -119,7 +121,7 @@ export default function Planner({
   const [today, setToday] = useState(nepalToday),
     [day, setDay] = useState(nepalToday),
     [view, setView] = useState<
-      "today" | "syllabus" | "routine" | "semesters" | "papers"
+      "today" | "syllabus" | "routine" | "semesters" | "papers" | "analytics"
     >("today"),
     [active, setActive] = useState<SubjectId>("os");
   const [settings, setSettings] = useState(false),
@@ -528,6 +530,7 @@ export default function Planner({
             { id: "today", label: "My study day", icon: LayoutDashboard },
             { id: "syllabus", label: "Syllabus tracker", icon: ListChecks },
             { id: "routine", label: "Exam routine", icon: CalendarDays },
+            { id: "analytics", label: "Progress & Analytics", icon: BarChart3 },
             { id: "semesters", label: "Semesters", icon: GraduationCap },
             { id: "papers", label: "Past papers", icon: Files },
           ].map((item) => (
@@ -610,9 +613,11 @@ export default function Planner({
                   ? "Syllabus tracker"
                   : view === "routine"
                     ? "Exam routine"
-                    : view === "papers"
-                      ? "Past papers"
-                      : "Semesters"}
+                    : view === "analytics"
+                      ? "Progress & Analytics"
+                      : view === "papers"
+                        ? "Past papers"
+                        : "Semesters"}
             </strong>
           </div>
           <div className="top-actions">
@@ -1993,6 +1998,20 @@ export default function Planner({
                 onAnalyzePaper={(p) => setSelectedPaperForAi(p)}
               />
             )}
+            {view === "analytics" && (
+              <Analytics
+                workspace={workspace}
+                today={today}
+                onNavigateToToday={() => {
+                  setDay(today);
+                  setView("today");
+                }}
+                onNavigateToDay={(targetDay) => {
+                  setDay(targetDay);
+                  setView("today");
+                }}
+              />
+            )}
           </fieldset>
           <footer className="page-footer">
             <span>
@@ -2012,6 +2031,7 @@ export default function Planner({
           { id: "today", label: "My day", icon: LayoutDashboard },
           { id: "syllabus", label: "Syllabus", icon: ListChecks },
           { id: "routine", label: "Exams", icon: CalendarDays },
+          { id: "analytics", label: "Progress", icon: BarChart3 },
           { id: "semesters", label: "Semesters", icon: GraduationCap },
           { id: "papers", label: "Papers", icon: Files },
         ].map((x) => (

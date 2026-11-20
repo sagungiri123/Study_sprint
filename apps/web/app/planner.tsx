@@ -59,7 +59,10 @@ import {
   type SubjectId,
   type Block,
   type Subject,
+  type CurriculumVersion,
   BCA_CURRICULUM,
+  BCA_CURRICULUM_2025,
+  BCA_CURRICULUM_2018,
   loadStandardSubjects,
   SEMESTERS,
   DEFAULT_TARGET,
@@ -212,9 +215,15 @@ export default function Planner({
     setRoutineEditor(false);
   };
 
-  const handleLoadStandardSubjects = (semesterNumber: number) => {
-    mutate((p) => loadStandardSubjects(p, semesterNumber));
-    setNotice(`Loaded standard BCA Semester ${semesterNumber} subjects.`);
+  const handleLoadStandardSubjects = (
+    semesterNumber: number,
+    version: CurriculumVersion = "2025",
+    replaceExisting: boolean = false,
+  ) => {
+    mutate((p) => loadStandardSubjects(p, semesterNumber, version, replaceExisting));
+    setNotice(
+      `Loaded standard BCA Semester ${semesterNumber} (${version === "2025" ? "New 2025" : "Legacy 2018"}) subjects.`,
+    );
   };
   const key = `bca-planner-pending-${userKey}`;
   async function signOut() {
@@ -723,17 +732,30 @@ export default function Planner({
                       Add your first subject
                     </button>
                     {session.semester >= 1 && session.semester <= 8 && (
-                      <button
-                        className="button outline"
-                        type="button"
-                        onClick={() => {
-                          mutate((p) => loadStandardSubjects(p, session.semester));
-                          setNotice(`Loaded Semester ${session.semester} TU BCA subjects.`);
-                        }}
-                      >
-                        <Sparkles size={16} />
-                        Load TU BCA Semester {session.semester} subjects
-                      </button>
+                      <>
+                        <button
+                          className="button outline"
+                          type="button"
+                          onClick={() => {
+                            mutate((p) => loadStandardSubjects(p, session.semester, "2025"));
+                            setNotice(`Loaded Semester ${session.semester} New 2025 TU BCA subjects.`);
+                          }}
+                        >
+                          <Sparkles size={16} />
+                          Load New 2025 BCA Semester {session.semester} subjects
+                        </button>
+                        <button
+                          className="button soft"
+                          type="button"
+                          onClick={() => {
+                            mutate((p) => loadStandardSubjects(p, session.semester, "2018"));
+                            setNotice(`Loaded Semester ${session.semester} Legacy 2018 TU BCA subjects.`);
+                          }}
+                        >
+                          <Download size={15} />
+                          Load Legacy 2018 subjects
+                        </button>
+                      </>
                     )}
                   </div>
                 </section>
@@ -1737,10 +1759,18 @@ export default function Planner({
                       <button
                         type="button"
                         className="button primary"
-                        onClick={() => handleLoadStandardSubjects(session.semester)}
+                        onClick={() => handleLoadStandardSubjects(session.semester, "2025")}
                       >
-                        <Download size={16} />
-                        Load Standard BCA Semester {session.semester} Subjects
+                        <Sparkles size={16} />
+                        Load New 2025 BCA Semester {session.semester} Subjects
+                      </button>
+                      <button
+                        type="button"
+                        className="button soft"
+                        onClick={() => handleLoadStandardSubjects(session.semester, "2018")}
+                      >
+                        <Download size={15} />
+                        Load Legacy 2018 Subjects
                       </button>
                       <button
                         type="button"
@@ -1861,21 +1891,38 @@ export default function Planner({
                       {session.state.subjects.length === 0 &&
                         session.semester >= 1 &&
                         session.semester <= 8 && (
-                          <button
-                            className="button outline"
-                            type="button"
-                            onClick={() => {
-                              mutate((p) =>
-                                loadStandardSubjects(p, session.semester),
-                              );
-                              setNotice(
-                                `Loaded Semester ${session.semester} TU BCA subjects.`,
-                              );
-                            }}
-                          >
-                            <Sparkles size={16} />
-                            Load TU BCA subjects
-                          </button>
+                          <>
+                            <button
+                              className="button outline"
+                              type="button"
+                              onClick={() => {
+                                mutate((p) =>
+                                  loadStandardSubjects(p, session.semester, "2025"),
+                                );
+                                setNotice(
+                                  `Loaded Semester ${session.semester} New 2025 TU BCA subjects.`,
+                                );
+                              }}
+                            >
+                              <Sparkles size={16} />
+                              Load New 2025
+                            </button>
+                            <button
+                              className="button soft"
+                              type="button"
+                              onClick={() => {
+                                mutate((p) =>
+                                  loadStandardSubjects(p, session.semester, "2018"),
+                                );
+                                setNotice(
+                                  `Loaded Semester ${session.semester} Legacy 2018 TU BCA subjects.`,
+                                );
+                              }}
+                            >
+                              <Download size={15} />
+                              Load 2018 Legacy
+                            </button>
+                          </>
                         )}
                       <button
                         className="button outline"
@@ -2060,6 +2107,52 @@ export default function Planner({
             <Plus size={15} />
             Add subject to semester {session.semester}
           </button>
+          <div className="bca-syllabus-selector-panel" style={{ marginTop: 14 }}>
+            <div className="bca-syllabus-header">
+              <span className="bca-syllabus-label">TU BCA Semester {session.semester} Curriculum Load</span>
+            </div>
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="button soft small"
+                onClick={() => {
+                  handleLoadStandardSubjects(session.semester, "2025");
+                  setSettings(false);
+                }}
+              >
+                <Sparkles size={14} />
+                Load New 2025 Subjects
+              </button>
+              <button
+                type="button"
+                className="button soft small"
+                onClick={() => {
+                  handleLoadStandardSubjects(session.semester, "2018");
+                  setSettings(false);
+                }}
+              >
+                <Download size={14} />
+                Load 2018 Legacy
+              </button>
+              <button
+                type="button"
+                className="button outline small"
+                style={{ fontSize: "11px" }}
+                onClick={() => {
+                  if (
+                    confirm(
+                      `Replace all current subjects in Semester ${session.semester} with the New 2025 TU BCA syllabus?`,
+                    )
+                  ) {
+                    handleLoadStandardSubjects(session.semester, "2025", true);
+                    setSettings(false);
+                  }
+                }}
+              >
+                🔄 Reset to New 2025
+              </button>
+            </div>
+          </div>
           <label className="backup-import text-button">
             <Upload size={15} />
             Import study-plan backup
@@ -2366,7 +2459,11 @@ export default function Planner({
                     {
                       ...data,
                       id,
-                      state: loadStandardSubjects(emptyState(), data.semester),
+                      state: loadStandardSubjects(
+                        emptyState(),
+                        data.semester,
+                        data.curriculumVersion || "2025",
+                      ),
                     },
                   ]
                   : w.sessions.map((x) =>
@@ -2556,7 +2653,13 @@ function SubjectDialog({
     [color, setColor] = useState(subject?.color || "#49734f"),
     [topics, setTopics] = useState(""),
     [formError, setFormError] = useState("");
-  const curriculumOptions = semester
+  const [curriculumVersion, setCurriculumVersion] = useState<CurriculumVersion>("2025");
+  const activeOptions = semester
+    ? (curriculumVersion === "2025" ? BCA_CURRICULUM_2025 : BCA_CURRICULUM_2018).filter(
+        (b) => b.semester === semester,
+      )
+    : [];
+  const allCurriculumOptions = semester
     ? BCA_CURRICULUM.filter((b) => b.semester === semester)
     : [];
   return (
@@ -2634,11 +2737,53 @@ function SubjectDialog({
           );
         }}
       >
+        {semester && (
+          <div className="bca-syllabus-selector-panel">
+            <div className="bca-syllabus-header">
+              <span className="bca-syllabus-label">TU BCA Suggestions (Sem {semester}):</span>
+              <div className="bca-version-pills">
+                <button
+                  type="button"
+                  className={`bca-pill-btn ${curriculumVersion === "2025" ? "active" : ""}`}
+                  onClick={() => setCurriculumVersion("2025")}
+                >
+                  ✨ New 2025 (2082+)
+                </button>
+                <button
+                  type="button"
+                  className={`bca-pill-btn ${curriculumVersion === "2018" ? "active" : ""}`}
+                  onClick={() => setCurriculumVersion("2018")}
+                >
+                  Legacy 2018
+                </button>
+              </div>
+            </div>
+            {activeOptions.length > 0 && (
+              <div className="bca-subject-quick-chips">
+                {activeOptions.map((item) => (
+                  <button
+                    key={`${item.version}-${item.code}`}
+                    type="button"
+                    className={`bca-quick-chip ${code === item.code ? "selected" : ""}`}
+                    onClick={() => {
+                      setName(item.name);
+                      setCode(item.code);
+                      setShort(item.short);
+                    }}
+                    title={`Click to fill ${item.name} (${item.code})`}
+                  >
+                    + {item.code}: {item.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <label className="form-label">
           Subject name
           <input
             aria-label="Subject name"
-            list={curriculumOptions.length ? "suggested-bca-subjects" : undefined}
+            list={allCurriculumOptions.length ? "suggested-bca-subjects" : undefined}
             required
             maxLength={100}
             placeholder="Enter your subject name"
@@ -2646,8 +2791,10 @@ function SubjectDialog({
             onChange={(e) => {
               const val = e.target.value;
               setName(val);
-              const match = curriculumOptions.find(
-                (b) => b.name.toLowerCase() === val.trim().toLowerCase(),
+              const match = allCurriculumOptions.find(
+                (b) =>
+                  b.name.toLowerCase() === val.trim().toLowerCase() ||
+                  b.code.toLowerCase() === val.trim().toLowerCase(),
               );
               if (match) {
                 if (!code) setCode(match.code);
@@ -2655,11 +2802,11 @@ function SubjectDialog({
               }
             }}
           />
-          {curriculumOptions.length > 0 && (
+          {allCurriculumOptions.length > 0 && (
             <datalist id="suggested-bca-subjects">
-              {curriculumOptions.map((b) => (
-                <option key={b.code} value={b.name}>
-                  {b.code} · {b.name}
+              {allCurriculumOptions.map((b) => (
+                <option key={`${b.version}-${b.code}`} value={b.name}>
+                  {b.code} · {b.name} ({b.version === "2025" ? "New 2025" : "Legacy 2018"})
                 </option>
               ))}
             </datalist>
@@ -2950,10 +3097,17 @@ function SessionDialog({
 }: {
   session?: ExamSession;
   onClose: () => void;
-  onSave: (data: Pick<ExamSession, "name" | "semester" | "examTime">) => void;
+  onSave: (
+    data: Pick<ExamSession, "name" | "semester" | "examTime"> & {
+      curriculumVersion?: CurriculumVersion;
+    },
+  ) => void;
 }) {
   const [semester, setSemester] = useState(session?.semester || 1),
     [name, setName] = useState(session?.name || "Semester 1 · Board exams"),
+    [curriculumVersion, setCurriculumVersion] = useState<CurriculumVersion>(
+      session?.curriculumVersion || "2025",
+    ),
     [examTime, setExamTime] = useState(
       session?.examTime === "Time not announced" ? "" : session?.examTime || "",
     );
@@ -2973,6 +3127,7 @@ function SessionDialog({
             onSave({
               semester,
               name: name.trim(),
+              curriculumVersion,
               examTime: examTime.trim() || "Time not announced",
             });
         }}
@@ -2993,6 +3148,17 @@ function SessionDialog({
                 Semester {n}
               </option>
             ))}
+          </select>
+        </label>
+        <label className="form-label">
+          Syllabus / Curriculum version
+          <select
+            aria-label="Syllabus version"
+            value={curriculumVersion}
+            onChange={(e) => setCurriculumVersion(e.target.value as CurriculumVersion)}
+          >
+            <option value="2025">✨ New 2025 Syllabus (TU FoHSS 2082 BS+ / 2024–2025 batch)</option>
+            <option value="2018">📚 Legacy 2018 Syllabus (TU FoHSS 2074–2081 BS)</option>
           </select>
         </label>
         <label className="form-label">
@@ -3045,8 +3211,11 @@ function RoutineDialog({
     examTime: string,
     extraSubjects?: Subject[],
   ) => void;
-  onLoadStandard: (semester: number) => void;
+  onLoadStandard: (semester: number, version?: CurriculumVersion) => void;
 }) {
+  const [curriculumVersion, setCurriculumVersion] = useState<CurriculumVersion>(
+    session.curriculumVersion || "2025",
+  );
   const [examTime, setExamTime] = useState(
     session.examTime === "Time not announced" ? "" : session.examTime,
   );
@@ -3066,14 +3235,14 @@ function RoutineDialog({
   const [customDate, setCustomDate] = useState("");
 
   const allSubjects = [...state.subjects, ...extraSubjects];
-  const standardList = BCA_CURRICULUM.filter(
+  const standardList = (curriculumVersion === "2025" ? BCA_CURRICULUM_2025 : BCA_CURRICULUM_2018).filter(
     (b) => b.semester === session.semester,
   );
   const existingCodes = new Set(
-    allSubjects.map((s) => s.code.trim().toUpperCase()),
+    allSubjects.map((s) => s.code.trim().toUpperCase().replace(/\s+/g, "")),
   );
   const missingCount = standardList.filter(
-    (b) => !existingCodes.has(b.code.trim().toUpperCase()),
+    (b) => !existingCodes.has(b.code.trim().toUpperCase().replace(/\s+/g, "")),
   ).length;
 
   const handleAutoSchedule = () => {
@@ -3134,6 +3303,50 @@ function RoutineDialog({
           />
         </label>
 
+        <div className="bca-syllabus-selector-panel" style={{ marginTop: 8, marginBottom: 14 }}>
+          <div className="bca-syllabus-header">
+            <span className="bca-syllabus-label">Semester {session.semester} Syllabus Structure:</span>
+            <div className="bca-version-pills">
+              <button
+                type="button"
+                className={`bca-pill-btn ${curriculumVersion === "2025" ? "active" : ""}`}
+                onClick={() => setCurriculumVersion("2025")}
+              >
+                ✨ New 2025 (2082+)
+              </button>
+              <button
+                type="button"
+                className={`bca-pill-btn ${curriculumVersion === "2018" ? "active" : ""}`}
+                onClick={() => setCurriculumVersion("2018")}
+              >
+                Legacy 2018
+              </button>
+            </div>
+          </div>
+          {missingCount > 0 ? (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
+              <span style={{ fontSize: "12px", color: "#475569" }}>
+                {missingCount} standard {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"} subject(s) not yet loaded in this session.
+              </span>
+              <button
+                type="button"
+                className="button soft small"
+                onClick={() => {
+                  onLoadStandard(session.semester, curriculumVersion);
+                  onClose();
+                }}
+              >
+                <Download size={14} />
+                Load {curriculumVersion === "2025" ? "New 2025" : "2018"} Subjects
+              </button>
+            </div>
+          ) : (
+            <div style={{ fontSize: "12px", color: "#15803d", marginTop: 4 }}>
+              ✓ All {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"} standard subjects are in this routine.
+            </div>
+          )}
+        </div>
+
         {allSubjects.length > 0 && (
           <div className="panel routine-auto-panel">
             <div className="routine-auto-header">
@@ -3174,26 +3387,6 @@ function RoutineDialog({
                 Auto-Fill Dates
               </button>
             </div>
-          </div>
-        )}
-
-        {missingCount > 0 && (
-          <div className="routine-missing-alert">
-            <span>
-              Semester {session.semester} has {missingCount} standard subject(s)
-              not yet loaded into this session.
-            </span>
-            <button
-              type="button"
-              className="button soft small"
-              onClick={() => {
-                onLoadStandard(session.semester);
-                onClose();
-              }}
-            >
-              <Download size={14} />
-              Load Standard Subjects
-            </button>
           </div>
         )}
 

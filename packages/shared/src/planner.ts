@@ -280,11 +280,13 @@ export const emptyState = (): PlannerState => ({
 });
 export const subjectTarget = (sId: SubjectId, state: PlannerState): number =>
   state.targets?.[sId] ?? DEFAULT_TARGET;
+export type CurriculumVersion = "2025" | "2018";
 export type ExamSession = {
   id: string;
   semester: number;
   name: string;
   examTime: string;
+  curriculumVersion?: CurriculumVersion;
   state: PlannerState;
 };
 export type WorkspaceState = {
@@ -355,65 +357,136 @@ export type BCAStandardSubject = {
   name: string;
   code: string;
   short: string;
+  version?: CurriculumVersion;
+  credits?: number;
 };
-export const BCA_CURRICULUM: BCAStandardSubject[] = [
-  // Semester 1
-  { semester: 1, name: "Computer Fundamentals & Applications", code: "CACS101", short: "CFA" },
-  { semester: 1, name: "Society and Technology", code: "CACO102", short: "ST" },
-  { semester: 1, name: "English I", code: "CAEN103", short: "ENG I" },
-  { semester: 1, name: "Mathematics I", code: "CAMT104", short: "MTH I" },
-  { semester: 1, name: "Digital Logic", code: "CACS105", short: "DL" },
 
-  // Semester 2
-  { semester: 2, name: "C Programming", code: "CACS151", short: "CP" },
-  { semester: 2, name: "Financial Accounting", code: "CAAC152", short: "FA" },
-  { semester: 2, name: "English II", code: "CAEN153", short: "ENG II" },
-  { semester: 2, name: "Mathematics II", code: "CAMT154", short: "MTH II" },
-  { semester: 2, name: "Microprocessor and Computer Architecture", code: "CACS155", short: "MCA" },
+export const BCA_CURRICULUM_2025: BCAStandardSubject[] = [
+  // Semester 1 (New 2025 / 2082 BS+)
+  { semester: 1, name: "Computer Fundamentals & Applications", code: "BCA 101", short: "CFA", version: "2025", credits: 3 },
+  { semester: 1, name: "Programming in C", code: "BCA 102", short: "C-PROG", version: "2025", credits: 3 },
+  { semester: 1, name: "Digital Logic", code: "BCA 103", short: "DL", version: "2025", credits: 3 },
+  { semester: 1, name: "Mathematics I", code: "BCA 104", short: "MTH I", version: "2025", credits: 3 },
+  { semester: 1, name: "Professional Communication & Ethics", code: "BCA 105", short: "PCE", version: "2025", credits: 3 },
+  { semester: 1, name: "Hardware Workshop", code: "BCA 106", short: "HW", version: "2025", credits: 1 },
 
-  // Semester 3
-  { semester: 3, name: "Data Structures and Algorithms", code: "CACS201", short: "DSA" },
-  { semester: 3, name: "Probability and Statistics", code: "CAST202", short: "STAT" },
-  { semester: 3, name: "System Analysis and Design", code: "CACS203", short: "SAD" },
-  { semester: 3, name: "OOP in Java", code: "CACS204", short: "JAVA" },
-  { semester: 3, name: "Web Technology", code: "CACS205", short: "WT" },
+  // Semester 2 (New 2025)
+  { semester: 2, name: "Discrete Structure", code: "BCA 151", short: "DS", version: "2025", credits: 3 },
+  { semester: 2, name: "Microprocessor & Computer Architecture", code: "BCA 152", short: "MCA", version: "2025", credits: 3 },
+  { semester: 2, name: "Object Oriented Programming in Java", code: "BCA 153", short: "JAVA", version: "2025", credits: 3 },
+  { semester: 2, name: "Mathematics II", code: "BCA 154", short: "MTH II", version: "2025", credits: 3 },
+  { semester: 2, name: "UX/UI Design", code: "BCA 155", short: "UX/UI", version: "2025", credits: 3 },
 
-  // Semester 4
-  { semester: 4, name: "Operating System", code: "CACS251", short: "OS" },
-  { semester: 4, name: "Numerical Methods", code: "CACS252", short: "NM" },
-  { semester: 4, name: "Software Engineering", code: "CACS253", short: "SE" },
-  { semester: 4, name: "Scripting Language", code: "CACS254", short: "SL" },
-  { semester: 4, name: "Database Management System", code: "CACS255", short: "DBMS" },
+  // Semester 3 (New 2025)
+  { semester: 3, name: "Data Structures & Algorithms", code: "BCA 201", short: "DSA", version: "2025", credits: 3 },
+  { semester: 3, name: "Probability & Statistics", code: "BCA 202", short: "STAT", version: "2025", credits: 3 },
+  { semester: 3, name: "System Analysis & Design", code: "BCA 203", short: "SAD", version: "2025", credits: 3 },
+  { semester: 3, name: "Database Management System", code: "BCA 204", short: "DBMS", version: "2025", credits: 3 },
+  { semester: 3, name: "Web Technology I", code: "BCA 205", short: "WT I", version: "2025", credits: 3 },
 
-  // Semester 5
-  { semester: 5, name: "MIS and E-Business", code: "CACS301", short: "MIS" },
-  { semester: 5, name: "DotNet Technology", code: "CACS302", short: "DOTNET" },
-  { semester: 5, name: "Computer Networking", code: "CACS303", short: "CN" },
-  { semester: 5, name: "Introduction to Management", code: "CAMG304", short: "MGMT" },
-  { semester: 5, name: "Computer Graphics and Animation", code: "CACS305", short: "CGA" },
+  // Semester 4 (New 2025)
+  { semester: 4, name: "Operating System", code: "BCA 251", short: "OS", version: "2025", credits: 3 },
+  { semester: 4, name: "Software Engineering", code: "BCA 252", short: "SE", version: "2025", credits: 3 },
+  { semester: 4, name: "Numerical Methods", code: "BCA 253", short: "NM", version: "2025", credits: 3 },
+  { semester: 4, name: "Python Programming", code: "BCA 254", short: "PYTHON", version: "2025", credits: 3 },
+  { semester: 4, name: "Web Technology II", code: "BCA 255", short: "WT II", version: "2025", credits: 3 },
+  { semester: 4, name: "Project I", code: "BCA 256", short: "PROJ I", version: "2025", credits: 2 },
 
-  // Semester 6
-  { semester: 6, name: "Mobile Programming", code: "CACS351", short: "MOB" },
-  { semester: 6, name: "Distributed System", code: "CACS352", short: "DS" },
-  { semester: 6, name: "Applied Statistics", code: "CAST353", short: "A-STAT" },
-  { semester: 6, name: "Advanced Java Programming", code: "CACS354", short: "A-JAVA" },
-  { semester: 6, name: "Network Programming", code: "CACS355", short: "NP" },
+  // Semester 5 (New 2025)
+  { semester: 5, name: "Computer Network", code: "BCA 301", short: "CN", version: "2025", credits: 3 },
+  { semester: 5, name: "Artificial Intelligence", code: "BCA 302", short: "AI", version: "2025", credits: 3 },
+  { semester: 5, name: "Advanced Java Programming", code: "BCA 303", short: "A-JAVA", version: "2025", credits: 3 },
+  { semester: 5, name: "MIS & e-Business", code: "BCA 304", short: "MIS", version: "2025", credits: 3 },
+  { semester: 5, name: "Society & Technology", code: "BCA 305", short: "ST", version: "2025", credits: 3 },
+  { semester: 5, name: "Project II", code: "BCA 306", short: "PROJ II", version: "2025", credits: 2 },
 
-  // Semester 7
-  { semester: 7, name: "Cyber Law and Professional Ethics", code: "CACS401", short: "CL" },
-  { semester: 7, name: "Cloud Computing", code: "CACS402", short: "CC" },
-  { semester: 7, name: "Internships", code: "CACS403", short: "INT" },
+  // Semester 6 (New 2025)
+  { semester: 6, name: "Computer Graphics & Animation", code: "BCA 351", short: "CGA", version: "2025", credits: 3 },
+  { semester: 6, name: "Mobile Programming", code: "BCA 352", short: "MOB", version: "2025", credits: 3 },
+  { semester: 6, name: "Cryptography & Network Security", code: "BCA 353", short: "CNS", version: "2025", credits: 3 },
+  { semester: 6, name: "Technical Writing", code: "BCA 354", short: "TW", version: "2025", credits: 3 },
+  { semester: 6, name: "Distributed System", code: "BCA 355", short: "DS", version: "2025", credits: 3 },
 
-  // Semester 8
-  { semester: 8, name: "Operations Research", code: "CAOR451", short: "OR" },
-  { semester: 8, name: "Project III", code: "CAPJ452", short: "PROJ" },
+  // Semester 7 (New 2025)
+  { semester: 7, name: "Cyber Security & Ethical Hacking", code: "BCA 401", short: "CS", version: "2025", credits: 3 },
+  { semester: 7, name: "Software Project Management", code: "BCA 402", short: "SPM", version: "2025", credits: 3 },
+  { semester: 7, name: "Cloud Computing", code: "BCA 403", short: "CC", version: "2025", credits: 3 },
+  { semester: 7, name: "Elective I", code: "BCA 404", short: "ELEC I", version: "2025", credits: 3 },
+  { semester: 7, name: "Internship", code: "BCA 405", short: "INT", version: "2025", credits: 3 },
+
+  // Semester 8 (New 2025)
+  { semester: 8, name: "Operations Research & Optimization", code: "BCA 451", short: "OR", version: "2025", credits: 3 },
+  { semester: 8, name: "Elective II", code: "BCA 452", short: "ELEC II", version: "2025", credits: 3 },
+  { semester: 8, name: "Project III (Major Project)", code: "BCA 453", short: "PROJ III", version: "2025", credits: 4 },
 ];
 
-export function standardSubjectsForSemester(semester: number): Subject[] {
-  const list = BCA_CURRICULUM.filter((s) => s.semester === semester);
-  const colors = ["#49734f", "#a67b34", "#8d6587", "#4c7d9f", "#bc6b4b"];
+export const BCA_CURRICULUM_2018: BCAStandardSubject[] = [
+  // Semester 1 (Legacy 2018)
+  { semester: 1, name: "Computer Fundamentals & Applications", code: "CACS101", short: "CFA", version: "2018" },
+  { semester: 1, name: "Society and Technology", code: "CACO102", short: "ST", version: "2018" },
+  { semester: 1, name: "English I", code: "CAEN103", short: "ENG I", version: "2018" },
+  { semester: 1, name: "Mathematics I", code: "CAMT104", short: "MTH I", version: "2018" },
+  { semester: 1, name: "Digital Logic", code: "CACS105", short: "DL", version: "2018" },
+
+  // Semester 2 (Legacy 2018)
+  { semester: 2, name: "C Programming", code: "CACS151", short: "CP", version: "2018" },
+  { semester: 2, name: "Financial Accounting", code: "CAAC152", short: "FA", version: "2018" },
+  { semester: 2, name: "English II", code: "CAEN153", short: "ENG II", version: "2018" },
+  { semester: 2, name: "Mathematics II", code: "CAMT154", short: "MTH II", version: "2018" },
+  { semester: 2, name: "Microprocessor and Computer Architecture", code: "CACS155", short: "MCA", version: "2018" },
+
+  // Semester 3 (Legacy 2018)
+  { semester: 3, name: "Data Structures and Algorithms", code: "CACS201", short: "DSA", version: "2018" },
+  { semester: 3, name: "Probability and Statistics", code: "CAST202", short: "STAT", version: "2018" },
+  { semester: 3, name: "System Analysis and Design", code: "CACS203", short: "SAD", version: "2018" },
+  { semester: 3, name: "OOP in Java", code: "CACS204", short: "JAVA", version: "2018" },
+  { semester: 3, name: "Web Technology", code: "CACS205", short: "WT", version: "2018" },
+
+  // Semester 4 (Legacy 2018)
+  { semester: 4, name: "Operating System", code: "CACS251", short: "OS", version: "2018" },
+  { semester: 4, name: "Numerical Methods", code: "CACS252", short: "NM", version: "2018" },
+  { semester: 4, name: "Software Engineering", code: "CACS253", short: "SE", version: "2018" },
+  { semester: 4, name: "Scripting Language", code: "CACS254", short: "SL", version: "2018" },
+  { semester: 4, name: "Database Management System", code: "CACS255", short: "DBMS", version: "2018" },
+
+  // Semester 5 (Legacy 2018)
+  { semester: 5, name: "MIS and E-Business", code: "CACS301", short: "MIS", version: "2018" },
+  { semester: 5, name: "DotNet Technology", code: "CACS302", short: "DOTNET", version: "2018" },
+  { semester: 5, name: "Computer Networking", code: "CACS303", short: "CN", version: "2018" },
+  { semester: 5, name: "Introduction to Management", code: "CAMG304", short: "MGMT", version: "2018" },
+  { semester: 5, name: "Computer Graphics and Animation", code: "CACS305", short: "CGA", version: "2018" },
+
+  // Semester 6 (Legacy 2018)
+  { semester: 6, name: "Mobile Programming", code: "CACS351", short: "MOB", version: "2018" },
+  { semester: 6, name: "Distributed System", code: "CACS352", short: "DS", version: "2018" },
+  { semester: 6, name: "Applied Statistics", code: "CAST353", short: "A-STAT", version: "2018" },
+  { semester: 6, name: "Advanced Java Programming", code: "CACS354", short: "A-JAVA", version: "2018" },
+  { semester: 6, name: "Network Programming", code: "CACS355", short: "NP", version: "2018" },
+
+  // Semester 7 (Legacy 2018)
+  { semester: 7, name: "Cyber Law and Professional Ethics", code: "CACS401", short: "CL", version: "2018" },
+  { semester: 7, name: "Cloud Computing", code: "CACS402", short: "CC", version: "2018" },
+  { semester: 7, name: "Internships", code: "CACS403", short: "INT", version: "2018" },
+
+  // Semester 8 (Legacy 2018)
+  { semester: 8, name: "Operations Research", code: "CAOR451", short: "OR", version: "2018" },
+  { semester: 8, name: "Project III", code: "CAPJ452", short: "PROJ", version: "2018" },
+];
+
+export const BCA_CURRICULUM: BCAStandardSubject[] = [
+  ...BCA_CURRICULUM_2025,
+  ...BCA_CURRICULUM_2018,
+];
+
+export function standardSubjectsForSemester(
+  semester: number,
+  version: CurriculumVersion = "2025",
+): Subject[] {
+  const source = version === "2018" ? BCA_CURRICULUM_2018 : BCA_CURRICULUM_2025;
+  const list = source.filter((s) => s.semester === semester);
+  const colors = ["#49734f", "#a67b34", "#8d6587", "#4c7d9f", "#bc6b4b", "#0284c7"];
   return list.map((item, idx) => ({
-    id: `sem${semester}-${item.code.toLowerCase()}`,
+    id: `sem${semester}-${item.code.toLowerCase().replace(/[^a-z0-9]/g, "")}`,
     name: item.name,
     short: item.short,
     code: item.code,
@@ -426,13 +499,32 @@ export function standardSubjectsForSemester(semester: number): Subject[] {
 export function loadStandardSubjects(
   state: PlannerState,
   semester: number,
+  version: CurriculumVersion = "2025",
+  replaceExisting: boolean = false,
 ): PlannerState {
-  const standard = standardSubjectsForSemester(semester);
+  const standard = standardSubjectsForSemester(semester, version);
+  if (replaceExisting) {
+    const ids = standard.map((s) => s.id);
+    const dates: Record<string, string> = {};
+    const priorities: Record<string, number> = {};
+    for (const s of standard) {
+      priorities[s.id] = 1;
+      dates[s.id] = "";
+    }
+    return {
+      ...state,
+      subjects: standard,
+      selected: ids,
+      dates,
+      priorities,
+    };
+  }
+
   const existingCodes = new Set(
-    state.subjects.map((s) => s.code.trim().toUpperCase()),
+    state.subjects.map((s) => s.code.trim().toUpperCase().replace(/\s+/g, "")),
   );
   const newSubjects = standard.filter(
-    (s) => !existingCodes.has(s.code.trim().toUpperCase()),
+    (s) => !existingCodes.has(s.code.trim().toUpperCase().replace(/\s+/g, "")),
   );
   if (!newSubjects.length) return state;
   const ids = newSubjects.map((s) => s.id);

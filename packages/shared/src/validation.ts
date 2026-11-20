@@ -186,7 +186,7 @@ export const legacySchema = z
         ),
       )
       .strict(),
-    targets: z.record(legacySubject, z.number().int().min(1).max(60)).optional(),
+    targets: z.record(id, z.number().int().min(1).max(60)).optional(),
     ...base,
   })
   .strict();

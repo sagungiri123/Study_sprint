@@ -505,11 +505,10 @@ export default function Planner({
       <aside className="sidebar">
         <a className="brand" href="/" aria-label="Study Sprint home">
           <span className="brand-icon">
-            <BookOpen size={24} />
+            <BookOpen size={22} />
           </span>
           <span>
-            study<span className="brand-light">sprint.</span>
-            <small>YOUR EVERYDAY HEAD START</small>
+            study<span className="brand-light">sprint</span>
           </span>
         </a>
         <div className="workspace-label">
@@ -564,15 +563,6 @@ export default function Planner({
           ))}
         </div>
         <div className="side-bottom">
-          <div className="goal-note">
-            <Leaf size={22} />
-            <p>
-              Small steps.
-              <br />
-              <strong>Stronger answers.</strong>
-            </p>
-            <span>One focused block at a time.</span>
-          </div>
           <button
             className="nav-item"
             disabled={paperBusy}
@@ -753,15 +743,9 @@ export default function Planner({
               <>
                 <div className="page-heading">
                   <div>
-                    <div className="eyebrow">
-                      YOUR EXAM SEASON, ONE DAY AT A TIME
-                    </div>
-                    <h1>
-                      Make today count<span>.</span>
-                    </h1>
+                    <h1>Today’s Plan</h1>
                     <p>
-                      A clear plan. {mins(state.dailyMinutes)} of focused study.
-                      You’ve got this, {firstName}.
+                      {dateLabel(today)} · {bsLongLabel(today)} · {mins(state.dailyMinutes)} daily target
                     </p>
                   </div>
                   <button
@@ -771,31 +755,31 @@ export default function Planner({
                       setView("routine");
                     }}
                   >
-                    <CalendarDays size={16} />
-                    View exam routine
-                    <ArrowUpRight size={15} />
+                    <CalendarDays size={15} />
+                    Exam routine
+                    <ArrowUpRight size={14} />
                   </button>
                 </div>
                 <section className="stats" aria-label="Preparation overview">
                   <div className="stat first">
                     <span className="stat-label">
-                      {next ? "UNTIL YOUR NEXT EXAM" : "YOUR ROUTINE"}
-                      <CalendarDays size={17} />
+                      {next ? "Next Exam" : "Routine"}
+                      <CalendarDays size={16} />
                     </span>
                     <div className="stat-value">
                       {next ? nextDays : "—"}{" "}
-                      <small>{next ? "days to go" : "no upcoming date"}</small>
+                      <small>{next ? "days to go" : "no dates set"}</small>
                     </div>
                     <p>
                       {next
                         ? `${next.name} · ${bsLabel(state.dates[next.id])}`
-                        : "Add upcoming dates when your routine is announced."}
+                        : "Add upcoming dates in exam routine"}
                     </p>
                   </div>
                   <div className="stat">
                     <span className="stat-label">
-                      PREPARATION TIME
-                      <Clock3 size={17} />
+                      Study Time Remaining
+                      <Clock3 size={16} />
                     </span>
                     <div className="stat-value">
                       {next
@@ -811,12 +795,12 @@ export default function Planner({
                         : 0}
                       <small>hours left</small>
                     </div>
-                    <p>Available before the next paper</p>
+                    <p>{next ? `Available before ${next.name}` : "Based on daily allocation"}</p>
                   </div>
                   <div className="stat">
                     <span className="stat-label">
-                      SYLLABUS PROGRESS
-                      <ListChecks size={17} />
+                      Syllabus Progress
+                      <ListChecks size={16} />
                     </span>
                     <div className="stat-value">
                       {doneTopics}
@@ -840,10 +824,10 @@ export default function Planner({
                     title="Click to modify or reset your subject targets"
                   >
                     <span className="stat-label">
-                      YOUR TARGET
+                      Target Score
                       <span className="stat-edit-icon" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                         <Pencil size={12} />
-                        <Target size={17} />
+                        <Target size={16} />
                       </span>
                     </span>
                     <div className="stat-value">
@@ -852,8 +836,8 @@ export default function Planner({
                     </div>
                     <p>
                       {hasCustomTargets
-                        ? "Customized per subject. Click to modify or reset."
-                        : "In every subject. Keep aiming for 45+. Click to customize."}
+                        ? "Customized per subject · Click to edit"
+                        : "Target mark per subject · Click to edit"}
                     </p>
                   </div>
                 </section>
@@ -862,10 +846,7 @@ export default function Planner({
                     <section className="panel day-planner">
                       <div className="section-head">
                         <div>
-                          <span className="eyebrow subtle">
-                            LET’S GET TO WORK
-                          </span>
-                          <h2>Your study day</h2>
+                          <h2>Daily Schedule</h2>
                         </div>
                         <div className="day-controls">
                           <button
@@ -873,10 +854,10 @@ export default function Planner({
                             aria-label="Previous week"
                             onClick={() => setDay(addDays(day, -7))}
                           >
-                            <ChevronLeft size={17} />
+                            <ChevronLeft size={16} />
                           </button>
                           <label className="date-control">
-                            <CalendarDays size={15} />
+                            <CalendarDays size={14} />
                             <input
                               aria-label="Plan date"
                               type="date"
@@ -895,7 +876,7 @@ export default function Planner({
                             aria-label="Next week"
                             onClick={() => setDay(addDays(day, 7))}
                           >
-                            <ChevronRight size={17} />
+                            <ChevronRight size={16} />
                           </button>
                         </div>
                       </div>
@@ -929,10 +910,10 @@ export default function Planner({
                           </strong>
                           <span>
                             {exams.length
-                              ? `${exams.map((s) => s.short).join(" + ")} exam · ${session.examTime} · light review only`
+                              ? `${exams.map((s) => s.short).join(" + ")} exam · ${session.examTime}`
                               : isPast
-                                ? "Your study record"
-                                : "Make space for learning, practice and recall."}
+                                ? "Historical study log"
+                                : `${mins(allocated)} of ${mins(budget)} allocated`}
                           </span>
                         </div>
                         <span className="budget-pill">
@@ -952,8 +933,8 @@ export default function Planner({
                             {allocated > budget
                               ? `${mins(allocated - budget)} over budget`
                               : allocated === budget && budget > 0
-                                ? "A balanced day"
-                                : `${mins(Math.max(0, budget - allocated))} unallocated`}
+                                ? "Target reached"
+                                : `${mins(Math.max(0, budget - allocated))} remaining`}
                           </span>
                         </div>
                         <Meter
@@ -1026,39 +1007,40 @@ export default function Planner({
                       ) : (
                         <div className="empty-plan">
                           <div className="empty-icon">
-                            <CalendarCheck2 size={27} />
+                            <CalendarCheck2 size={24} />
                           </div>
                           <h3>
                             {!ranks.length
-                              ? "No upcoming selected papers"
-                              : "A fresh page for a focused day."}
+                              ? "No upcoming papers"
+                              : "No study blocks scheduled"}
                           </h3>
                           <p>
                             {!ranks.length
                               ? "Select another date or adjust your exam routine."
                               : exams.length
-                                ? "Keep it light today. Rest after your paper."
-                                : "Start with a balanced plan built around your next exam and priorities."}
+                                ? "Exam day. Keep revision light and rest after your paper."
+                                : "Generate a targeted schedule for your upcoming papers or add custom blocks."}
                           </p>
-                          {ranks.length > 0 && budget > 0 && (
-                            <button
-                              className="button primary"
-                              onClick={makePlan}
-                            >
-                              <Sparkles size={16} />
-                              Plan my day
-                              <ArrowRight size={16} />
-                            </button>
-                          )}
-                          {budget > 0 && (
-                            <button
-                              className="text-button empty-custom"
-                              onClick={addBlock}
-                            >
-                              <Plus size={14} />
-                              Create my own block
-                            </button>
-                          )}
+                          <div className="empty-plan-actions">
+                            {ranks.length > 0 && budget > 0 && (
+                              <button
+                                className="button primary"
+                                onClick={makePlan}
+                              >
+                                <Sparkles size={15} />
+                                Auto-plan study day
+                              </button>
+                            )}
+                            {budget > 0 && (
+                              <button
+                                className="button outline"
+                                onClick={addBlock}
+                              >
+                                <Plus size={15} />
+                                Add custom block
+                              </button>
+                            )}
+                          </div>
                         </div>
                       )}
                       {blocks.length > 0 && (
@@ -1077,36 +1059,26 @@ export default function Planner({
                         </div>
                       )}
                       <div className="daily-completion">
-                        <CheckCheck size={17} />
+                        <CheckCheck size={16} />
                         <span>
                           <strong>{mins(completed)}</strong> completed
-                          {completed > 0
-                            ? " · a little closer to your goal."
-                            : " · your first block is a good place to start."}
+                          {completed > 0 && budget > 0
+                            ? ` (${Math.round((completed / budget) * 100)}% of daily target)`
+                            : ""}
                         </span>
                       </div>
                     </section>
-                    <div className="quiet-tip">
-                      <span className="tip-icon">
-                        <BookOpen size={18} />
-                      </span>
-                      <p>
-                        <strong>Close the notes. Try it yourself.</strong>
-                        <br />A topic counts as ready when you can explain it,
-                        solve it or write the code from memory.
-                      </p>
-                    </div>
                   </div>
                   <aside className="right-rail">
                     <section className="next-exam">
                       <div className="section-head">
-                        <span className="eyebrow">NEXT ON YOUR ROUTINE</span>
-                        <ArrowUpRight size={19} />
+                        <span className="eyebrow">Next upcoming exam</span>
+                        <ArrowUpRight size={18} />
                       </div>
                       {next ? (
                         <>
                           <div className="subject-symbol">
-                            <BookOpen size={25} />
+                            <BookOpen size={22} />
                           </div>
                           <h2>{next.name}</h2>
                           <span className="course-code">{next.code}</span>
@@ -1118,26 +1090,26 @@ export default function Planner({
                             </span>
                           </div>
                           <div className="next-progress">
-                            <span>Ready to recall</span>
+                            <span>Syllabus covered</span>
                             <strong>
                               {Math.round(coverage(next, state) * 100)}%
                             </strong>
                           </div>
                           <Meter
                             value={coverage(next, state) * 100}
-                            color="#cfdf8c"
+                            color="#22c55e"
                           />
                           <button
                             className="next-button"
                             onClick={() => focusSubject(next.id)}
                           >
-                            Open subject checklist
-                            <ArrowRight size={16} />
+                            Review syllabus & papers
+                            <ArrowRight size={15} />
                           </button>
                         </>
                       ) : (
                         <>
-                          <h2>Your routine, when you’re ready.</h2>
+                          <h2>Exam routine</h2>
                           <p>
                             Add exam dates in your routine. You can study and
                             track topics before dates are announced.
@@ -1151,8 +1123,7 @@ export default function Planner({
                         <span className="mini-badge">AUTO</span>
                       </div>
                       <p>
-                        For {day === today ? "today" : dateLabel(day)}. Dates,
-                        readiness and your priorities guide the order.
+                        Ranked by upcoming exam dates and priority weight.
                       </p>
                       {ranks.slice(0, 3).map((s, i) => (
                         <button
@@ -1183,16 +1154,6 @@ export default function Planner({
                       ))}
                       {ranks.length === 0 && <p>No papers after this date.</p>}
                     </section>
-                    <div className="mark-note">
-                      <Target size={18} />
-                      <div>
-                        <strong>Practise for 45+ / 60</strong>
-                        <p>
-                          Your target is a goal, not a score prediction. Use
-                          timed papers to check readiness.
-                        </p>
-                      </div>
-                    </div>
                   </aside>
                 </div>
                 <section className="subjects-section">

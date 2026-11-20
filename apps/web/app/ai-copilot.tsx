@@ -385,10 +385,10 @@ export default function AiCopilot({
         title="Study Sprint AI Copilot (Ctrl + /)"
       >
         <span className="ai-trigger-icon">
-          <Sparkles size={18} />
+          <Sparkles size={16} />
         </span>
-        <span className="ai-trigger-label">Ask Study Sprint AI</span>
-        {status?.configured && <span className="ai-status-pulse" />}
+        <span className="ai-trigger-label">Study Copilot</span>
+        <kbd className="ai-trigger-kbd">⌘ /</kbd>
       </button>
 
       {/* Slide-over Drawer Backdrop */}

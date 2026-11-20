@@ -9,3 +9,8 @@ node_modules/
 coverage/
 .test-runtime/
 outputs/
+*.pem
+*.key
+*.p12
+*.crt
+

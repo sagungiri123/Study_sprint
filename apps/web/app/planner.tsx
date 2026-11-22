@@ -1124,7 +1124,7 @@ export default function Planner({
                           </div>
                           <Meter
                             value={coverage(next, state) * 100}
-                            color="#22c55e"
+                            color="var(--accent, #C86446)"
                           />
                           <button
                             className="next-button"
@@ -3009,7 +3009,7 @@ function TargetDialog({
           marginTop: 12,
         }}
       >
-        <span style={{ fontSize: 12, color: "var(--muted, #64748b)" }}>
+        <span style={{ fontSize: 12, color: "var(--muted, #6B625B)" }}>
           {hasAnyCustom
             ? "Custom targets are set"
             : `All subjects use default target (${DEFAULT_TARGET}/60)`}
@@ -3345,7 +3345,7 @@ function RoutineDialog({
           </div>
           {missingCount > 0 ? (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
-              <span style={{ fontSize: "12px", color: "#475569" }}>
+              <span style={{ fontSize: "12px", color: "var(--muted, #6B625B)" }}>
                 {missingCount} standard {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"} subject(s) not yet loaded in this session.
               </span>
               <button
@@ -3361,7 +3361,7 @@ function RoutineDialog({
               </button>
             </div>
           ) : (
-            <div style={{ fontSize: "12px", color: "#15803d", marginTop: 4 }}>
+            <div style={{ fontSize: "12px", color: "var(--sage, #5C7A67)", marginTop: 4 }}>
               ✓ All {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"} standard subjects are in this routine.
             </div>
           )}

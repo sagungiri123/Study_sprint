@@ -82,7 +82,7 @@ function CustomTooltip({ active, payload, dataPoint }: CustomTooltipProps) {
       </div>
       <div className="analytics-tooltip-body">
         <div className="tooltip-row completed">
-          <span className="dot" style={{ background: "#15803d" }} />
+          <span className="dot" style={{ background: "#C86446" }} />
           <span>Completed:</span>
           <strong>
             {Math.floor(dataPoint.completedMins / 60)}h{" "}
@@ -90,7 +90,7 @@ function CustomTooltip({ active, payload, dataPoint }: CustomTooltipProps) {
           </strong>
         </div>
         <div className="tooltip-row planned">
-          <span className="dot" style={{ background: "#94a3b8" }} />
+          <span className="dot" style={{ background: "#8C8279" }} />
           <span>Planned:</span>
           <strong>
             {Math.floor(dataPoint.plannedMins / 60)}h{" "}
@@ -100,7 +100,7 @@ function CustomTooltip({ active, payload, dataPoint }: CustomTooltipProps) {
         <div className="tooltip-divider" />
         <div className="tooltip-row meta">
           <span>Adherence:</span>
-          <strong style={{ color: pct >= 100 ? "#15803d" : "#0f172a" }}>
+          <strong style={{ color: pct >= 100 ? "#C86446" : "#26211D" }}>
             {pct}%
           </strong>
         </div>
@@ -433,24 +433,24 @@ export default function Analytics({
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="#e2e8f0"
+                  stroke="#E8DFD3"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="shortLabel"
-                  stroke="#64748b"
+                  stroke="#8C8279"
                   fontSize={12}
                   tickLine={false}
                   dy={8}
                 />
                 <YAxis
-                  stroke="#64748b"
+                  stroke="#8C8279"
                   fontSize={12}
                   tickLine={false}
                   unit="h"
                 />
                 <Tooltip
-                  cursor={{ fill: "rgba(241, 245, 249, 0.6)" }}
+                  cursor={{ fill: "rgba(243, 237, 226, 0.45)" }}
                   content={(props) => {
                     if (!props.active || !props.payload?.length) return null;
                     const dataPoint = props.payload[0].payload;
@@ -467,14 +467,14 @@ export default function Analytics({
                 <Bar
                   dataKey="completedHours"
                   name="Completed"
-                  fill="#15803d"
+                  fill="#C86446"
                   radius={[4, 4, 0, 0]}
                   maxBarSize={40}
                 />
                 <Bar
                   dataKey="plannedHours"
                   name="Planned"
-                  fill="#94a3b8"
+                  fill="#8C8279"
                   radius={[4, 4, 0, 0]}
                   maxBarSize={40}
                 />
@@ -567,12 +567,12 @@ export default function Analytics({
                       width: `${m.percentage}%`,
                       backgroundColor:
                         m.kind === "Learn"
-                          ? "#3b82f6"
+                          ? "#C86446"
                           : m.kind === "Practise"
-                            ? "#15803d"
+                            ? "#5C7A67"
                             : m.kind === "Recall"
                               ? "#8b5cf6"
-                              : "#d97706",
+                              : "#D9822B",
                     }}
                   />
                 </div>

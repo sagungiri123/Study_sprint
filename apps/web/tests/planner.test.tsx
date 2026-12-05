@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import {
   freshWorkspace,
+  allTopics,
   type WorkspaceState,
 } from "@studysprint/shared/planner";
 import type { BoardPaper } from "@studysprint/shared/papers";
@@ -32,6 +33,16 @@ Object.defineProperty(globalThis, "getComputedStyle", {
   value: dom.window.getComputedStyle.bind(dom.window),
   configurable: true,
 });
+if (!("ResizeObserver" in globalThis)) {
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    value: class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    configurable: true,
+  });
+}
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
   value: true,
   writable: true,
@@ -51,6 +62,7 @@ const { render, screen, within, waitFor, fireEvent, cleanup } =
   await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { default: Planner } = await import("../app/planner");
+const { default: Analytics } = await import("../app/analytics");
 
 let saved: WorkspaceState | null = null,
   revision = 0;
@@ -315,6 +327,74 @@ test("Next.js planner component interactions", async (t) => {
           ),
         );
         assert.ok(screen.getByRole("navigation", { name: "Main navigation" }));
+      },
+    );
+    await t.test(
+      "Progress & Analytics displays every finished subject and overall progress after all exams complete",
+      async () => {
+        const ws = freshWorkspace();
+        const sem4 = ws.sessions.find((s) => s.semester === 4)!;
+        const os = sem4.state.subjects.find((s) => s.id === "os")!;
+        const sl = sem4.state.subjects.find((s) => s.id === "sl")!;
+        for (const topic of allTopics(os)) {
+          sem4.state.topics[topic.id] = 2;
+        }
+        for (const topic of allTopics(sl).slice(0, 2)) {
+          sem4.state.topics[topic.id] = 2;
+        }
+        sem4.state.days["2026-12-01"] = [
+          {
+            id: "b1",
+            subject: "os",
+            title: "OS review",
+            minutes: 90,
+            kind: "Recall",
+            done: true,
+          },
+        ];
+
+        view.unmount();
+        // Mid-exam period: OS, NM, SE dates (< 2026-12-05) finished; SL (2026-12-07) and DB (2026-12-09) upcoming.
+        view = render(
+          <Analytics
+            workspace={ws}
+            today="2026-12-05"
+            onNavigateToToday={() => {}}
+            onNavigateToDay={() => {}}
+          />,
+        );
+
+        assert.ok(screen.getByText("Subject & Exam Progress"));
+        assert.ok(screen.getByRole("progressbar", { name: "Operating System syllabus progress" }));
+        assert.ok(screen.getByRole("progressbar", { name: "Numerical Methods syllabus progress" }));
+        assert.ok(screen.getByRole("progressbar", { name: "Scripting Language syllabus progress" }));
+        assert.ok(screen.getByText("Syllabus Finished"));
+        assert.equal(screen.getAllByText("Exam Finished").length, 3);
+        assert.equal(
+          screen.queryByRole("progressbar", { name: "Overall syllabus progress" }),
+          null,
+        );
+        assert.ok(
+          screen.getByText(/2 exams remaining — your overall progress summary will appear here/i),
+        );
+
+        // After all exam dates have passed: overall progress bar & summary appear at the end.
+        view.rerender(
+          <Analytics
+            workspace={ws}
+            today="2026-12-10"
+            onNavigateToToday={() => {}}
+            onNavigateToDay={() => {}}
+          />,
+        );
+
+        const overallBar = screen.getByRole("progressbar", {
+          name: "Overall syllabus progress",
+        });
+        assert.ok(overallBar);
+        assert.ok(screen.getByText("All scheduled exams completed"));
+        assert.ok(screen.getByText("1.5 hrs"));
+        assert.ok(screen.getByText("5 / 5"));
       },
     );
   } finally {

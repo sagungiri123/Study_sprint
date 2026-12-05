@@ -25,8 +25,11 @@ import {
 import {
   activeSession,
   addDays,
+  allTopics,
+  coverage,
   dateLabel,
   bsLabel,
+  daysBetween,
   type WorkspaceState,
   type Block,
   type Subject,
@@ -303,6 +306,95 @@ export default function Analytics({
     }));
   }, [days, state.days]);
 
+  // Subject syllabus & exam completion progress across the active session
+  const subjectProgressSummary = useMemo(() => {
+    const activeIds = new Set(state.selected);
+    const items = state.subjects.map((s) => {
+      const topics = allTopics(s);
+      const totalTopics = topics.length;
+      const readyTopics = topics.filter((t) => state.topics[t.id] === 2).length;
+      const pct = totalTopics > 0 ? Math.round(coverage(s, state) * 100) : 0;
+      const isSyllabusFinished = totalTopics > 0 && readyTopics === totalTopics;
+      const examDate = state.dates[s.id] || "";
+      const daysRemaining = examDate ? daysBetween(today, examDate) : null;
+      const isExamFinished = daysRemaining !== null && daysRemaining < 0;
+      const isExamToday = daysRemaining === 0;
+      const isFinished = isSyllabusFinished || isExamFinished;
+      const isPaused = state.selected.length > 0 && !activeIds.has(s.id);
+
+      return {
+        id: s.id,
+        name: s.name,
+        short: s.short,
+        code: s.code,
+        color: s.color || "#C86446",
+        totalTopics,
+        readyTopics,
+        pct,
+        examDate,
+        daysRemaining,
+        isSyllabusFinished,
+        isExamFinished,
+        isExamToday,
+        isFinished,
+        isPaused,
+      };
+    });
+
+    const relevantItems =
+      state.selected.length > 0
+        ? items.filter((item) => !item.isPaused)
+        : items;
+
+    const totalTopicsAll = relevantItems.reduce(
+      (sum, item) => sum + item.totalTopics,
+      0,
+    );
+    const readyTopicsAll = relevantItems.reduce(
+      (sum, item) => sum + item.readyTopics,
+      0,
+    );
+    const overallPct =
+      totalTopicsAll > 0
+        ? Math.round((readyTopicsAll / totalTopicsAll) * 100)
+        : 0;
+    const examsFinishedCount = relevantItems.filter(
+      (item) => item.isExamFinished,
+    ).length;
+    const syllabusFinishedCount = relevantItems.filter(
+      (item) => item.isSyllabusFinished,
+    ).length;
+    const hasUnscheduledExams = relevantItems.some((item) => !item.examDate);
+    const allExamsCompleted =
+      relevantItems.length > 0 &&
+      relevantItems.every((item) => item.isExamFinished);
+
+    let allTimeCompletedMins = 0;
+    let allTimeCompletedBlocks = 0;
+    Object.values(state.days).forEach((blocks) => {
+      blocks.forEach((b) => {
+        if (b.done) {
+          allTimeCompletedMins += b.minutes || 0;
+          allTimeCompletedBlocks += 1;
+        }
+      });
+    });
+
+    return {
+      items,
+      relevantCount: relevantItems.length,
+      totalTopicsAll,
+      readyTopicsAll,
+      overallPct,
+      examsFinishedCount,
+      syllabusFinishedCount,
+      hasUnscheduledExams,
+      allExamsCompleted,
+      allTimeStudyHours: (allTimeCompletedMins / 60).toFixed(1),
+      allTimeCompletedBlocks,
+    };
+  }, [state, today]);
+
   return (
     <div className="analytics-view">
       {/* Top Page Heading & Time Range Selector */}
@@ -490,6 +582,239 @@ export default function Analytics({
             day planner.
           </small>
         </div>
+      </section>
+
+      {/* Subject & Exam Progress Section */}
+      <section className="analytics-card subject-progress-card">
+        <div className="subject-progress-header">
+          <div className="card-header-simple" style={{ marginBottom: 0 }}>
+            <Award size={18} className="card-icon" />
+            <div>
+              <h3>Subject & Exam Progress</h3>
+              <p>
+                Every subject’s syllabus readiness and finished exam milestones
+              </p>
+            </div>
+          </div>
+          <div className="subject-progress-badges">
+            <span className="summary-pill">
+              {subjectProgressSummary.syllabusFinishedCount}/
+              {subjectProgressSummary.relevantCount} syllabus finished
+            </span>
+            <span className="summary-pill">
+              {subjectProgressSummary.examsFinishedCount}/
+              {subjectProgressSummary.relevantCount} exams finished
+            </span>
+          </div>
+        </div>
+
+        {subjectProgressSummary.items.length > 0 ? (
+          <>
+            {/* Combined Subject Progress Bar */}
+            <div className="combined-progress-wrap">
+              <div
+                className="combined-progress-bar"
+                role="group"
+                aria-label="Combined subject progress bar"
+              >
+                {subjectProgressSummary.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`combined-segment ${item.isFinished ? "finished" : ""}`}
+                    title={`${item.name}: ${item.pct}% topics ready${item.isExamFinished ? " · Exam finished" : ""}`}
+                  >
+                    <div
+                      className="combined-segment-fill"
+                      style={{
+                        width: `${item.pct}%`,
+                        backgroundColor: item.color,
+                      }}
+                    />
+                  </div>
+                ))}
+                {subjectProgressSummary.allExamsCompleted && (
+                  <div
+                    className="combined-overall-chip"
+                    title={`Overall Progress: ${subjectProgressSummary.overallPct}%`}
+                  >
+                    Overall {subjectProgressSummary.overallPct}%
+                  </div>
+                )}
+              </div>
+              <div className="combined-progress-labels">
+                {subjectProgressSummary.items.map((item) => (
+                  <span
+                    key={item.id}
+                    className={`combined-label-item ${item.isFinished ? "finished" : ""}`}
+                  >
+                    <span
+                      className="color-dot"
+                      style={{ background: item.color }}
+                    />
+                    {item.short} {item.pct}%
+                    {item.isFinished && (
+                      <CheckCircle2
+                        size={11}
+                        className="finished-inline-icon"
+                        aria-label={`${item.name} finished`}
+                      />
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Individual Subject Progress Bars */}
+            <div className="subject-progress-list">
+              {subjectProgressSummary.items.map((item) => (
+                <div
+                  key={item.id}
+                  className={`subject-progress-row ${item.isFinished ? "is-finished" : ""}`}
+                >
+                  <div className="subject-bar-meta">
+                    <span className="subject-name">
+                      <span
+                        className="color-dot"
+                        style={{ background: item.color }}
+                      />
+                      <span>{item.name}</span>
+                      {item.code && (
+                        <span className="subject-code-tag">{item.code}</span>
+                      )}
+                      {item.isSyllabusFinished && (
+                        <span className="progress-status-pill syllabus-done">
+                          <CheckCircle2 size={11} />
+                          Syllabus Finished
+                        </span>
+                      )}
+                      {item.isExamFinished && (
+                        <span className="progress-status-pill exam-done">
+                          <CheckCircle2 size={11} />
+                          Exam Finished
+                        </span>
+                      )}
+                      {item.isExamToday && (
+                        <span className="progress-status-pill exam-today">
+                          Exam Today
+                        </span>
+                      )}
+                      {!item.isExamFinished &&
+                        !item.isExamToday &&
+                        item.daysRemaining !== null && (
+                          <span className="progress-status-pill upcoming">
+                            {item.daysRemaining}d left
+                          </span>
+                        )}
+                      {!item.examDate && (
+                        <span className="progress-status-pill tba">
+                          Date TBA
+                        </span>
+                      )}
+                      {item.isPaused && (
+                        <span className="progress-status-pill paused">
+                          Paused
+                        </span>
+                      )}
+                    </span>
+                    <span className="subject-time">
+                      {item.readyTopics} / {item.totalTopics} topics ·{" "}
+                      <strong>{item.pct}%</strong>
+                    </span>
+                  </div>
+                  <div
+                    className="progress-track"
+                    role="progressbar"
+                    aria-label={`${item.name} syllabus progress`}
+                    aria-valuenow={item.pct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width: `${item.pct}%`,
+                        backgroundColor: item.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Overall Progress Summary at the end once all exams are completed */}
+            {subjectProgressSummary.allExamsCompleted ? (
+              <div
+                className="overall-progress-summary"
+                aria-label="Overall progress after exams"
+              >
+                <div className="overall-progress-head">
+                  <div className="overall-progress-title">
+                    <Award size={18} />
+                    <div>
+                      <h4>Overall Progress</h4>
+                      <span>All scheduled exams completed</span>
+                    </div>
+                  </div>
+                  <strong className="overall-progress-pct">
+                    {subjectProgressSummary.overallPct}%
+                  </strong>
+                </div>
+                <div
+                  className="progress-track overall-progress-track"
+                  role="progressbar"
+                  aria-label="Overall syllabus progress"
+                  aria-valuenow={subjectProgressSummary.overallPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="progress-fill overall-progress-fill"
+                    style={{ width: `${subjectProgressSummary.overallPct}%` }}
+                  />
+                </div>
+                <div className="overall-progress-metrics">
+                  <div className="overall-metric-item">
+                    <span>Topics Ready</span>
+                    <strong>
+                      {subjectProgressSummary.readyTopicsAll} /{" "}
+                      {subjectProgressSummary.totalTopicsAll}
+                    </strong>
+                  </div>
+                  <div className="overall-metric-item">
+                    <span>Exams Finished</span>
+                    <strong>
+                      {subjectProgressSummary.examsFinishedCount} /{" "}
+                      {subjectProgressSummary.relevantCount}
+                    </strong>
+                  </div>
+                  <div className="overall-metric-item">
+                    <span>Total Study Hours</span>
+                    <strong>
+                      {subjectProgressSummary.allTimeStudyHours} hrs
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="overall-progress-pending">
+                {subjectProgressSummary.hasUnscheduledExams
+                  ? "Add exam dates for all active subjects in Exam routine to see your overall progress summary after exams finish."
+                  : `${subjectProgressSummary.relevantCount - subjectProgressSummary.examsFinishedCount} ${
+                      subjectProgressSummary.relevantCount -
+                        subjectProgressSummary.examsFinishedCount ===
+                      1
+                        ? "exam"
+                        : "exams"
+                    } remaining — your overall progress summary will appear here once all exams are completed.`}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="empty-hint">
+            Add subjects in Semesters or Exam routine to track per-subject and
+            overall progress.
+          </p>
+        )}
       </section>
 
       {/* Grid of Secondary Breakdown Cards */}

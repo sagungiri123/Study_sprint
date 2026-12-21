@@ -1,21 +1,9 @@
 "use client";
-
-import React, { useState, useEffect, useMemo } from "react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  CartesianGrid,
-} from "recharts";
+import React, { useState, useMemo } from "react";
 import {
   Clock,
   CheckCircle2,
   TrendingUp,
-  Calendar,
   Flame,
   ArrowRight,
   BookOpen,
@@ -27,113 +15,18 @@ import {
   addDays,
   allTopics,
   coverage,
-  dateLabel,
-  bsLabel,
   daysBetween,
-  type WorkspaceState,
-  type Block,
-  type Subject,
 } from "../lib/planner";
-
-type Props = {
-  workspace: WorkspaceState;
-  today: string;
-  onNavigateToToday: () => void;
-  onNavigateToDay: (day: string) => void;
-};
-
-type RangeOption = "7d" | "14d" | "week";
-
-type CustomTooltipProps = {
-  active?: boolean;
-  payload?: Array<{
-    name: string;
-    value: number;
-    color: string;
-    dataKey: string;
-  }>;
-  label?: string | number;
-  dataPoint?: {
-    date: string;
-    dayLabel: string;
-    plannedMins: number;
-    completedMins: number;
-    totalBlocks: number;
-    doneBlocks: number;
-    isToday: boolean;
-  };
-};
-
-function CustomTooltip({ active, payload, dataPoint }: CustomTooltipProps) {
-  if (!active || !payload || !payload.length || !dataPoint) return null;
-
-  const pct =
-    dataPoint.plannedMins > 0
-      ? Math.round((dataPoint.completedMins / dataPoint.plannedMins) * 100)
-      : dataPoint.completedMins > 0
-        ? 100
-        : 0;
-
-  return (
-    <div className="analytics-tooltip">
-      <div className="analytics-tooltip-header">
-        <strong>{dataPoint.dayLabel}</strong>
-        {dataPoint.isToday && <span className="tooltip-badge">Today</span>}
-      </div>
-      <div className="analytics-tooltip-sub">
-        {dateLabel(dataPoint.date, true)} · {bsLabel(dataPoint.date)}
-      </div>
-      <div className="analytics-tooltip-body">
-        <div className="tooltip-row completed">
-          <span className="dot" style={{ background: "#C86446" }} />
-          <span>Completed:</span>
-          <strong>
-            {Math.floor(dataPoint.completedMins / 60)}h{" "}
-            {dataPoint.completedMins % 60}m
-          </strong>
-        </div>
-        <div className="tooltip-row planned">
-          <span className="dot" style={{ background: "#8C8279" }} />
-          <span>Planned:</span>
-          <strong>
-            {Math.floor(dataPoint.plannedMins / 60)}h{" "}
-            {dataPoint.plannedMins % 60}m
-          </strong>
-        </div>
-        <div className="tooltip-divider" />
-        <div className="tooltip-row meta">
-          <span>Adherence:</span>
-          <strong style={{ color: pct >= 100 ? "#C86446" : "#26211D" }}>
-            {pct}%
-          </strong>
-        </div>
-        <div className="tooltip-row meta">
-          <span>Blocks finished:</span>
-          <strong>
-            {dataPoint.doneBlocks} / {dataPoint.totalBlocks}
-          </strong>
-        </div>
-      </div>
-    </div>
-  );
-}
-
+import { StudyHoursChart, buildStudyChartData } from "./dashboard-charts";
 export default function Analytics({
   workspace,
   today,
   onNavigateToToday,
   onNavigateToDay,
-}: Props) {
-  const [range, setRange] = useState<RangeOption>("7d");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
+}) {
+  const [range, setRange] = useState("7d");
   const session = activeSession(workspace);
   const state = session.state;
-
   // Calculate day list based on chosen range
   const days = useMemo(() => {
     if (range === "7d") {
@@ -149,45 +42,11 @@ export default function Analytics({
     const monday = addDays(today, -dayOfWeek);
     return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   }, [range, today]);
-
   // Aggregate daily study hours
-  const chartData = useMemo(() => {
-    return days.map((d) => {
-      const blocks: Block[] = state.days[d] || [];
-      const completedMins = blocks
-        .filter((b) => b.done)
-        .reduce((sum, b) => sum + (b.minutes || 0), 0);
-      const plannedMins = blocks.reduce((sum, b) => sum + (b.minutes || 0), 0);
-      const doneBlocks = blocks.filter((b) => b.done).length;
-      const totalBlocks = blocks.length;
-
-      const dateObj = new Date(d + "T00:00:00Z");
-      const weekday = new Intl.DateTimeFormat("en-US", {
-        weekday: "short",
-        timeZone: "UTC",
-      }).format(dateObj);
-      const dayNum = dateObj.getUTCDate();
-
-      const isToday = d === today;
-      const shortLabel = isToday ? "Today" : `${weekday} ${dayNum}`;
-      const dayLabel = `${weekday}, ${dateLabel(d)}`;
-
-      return {
-        date: d,
-        shortLabel,
-        dayLabel,
-        isToday,
-        plannedMins,
-        completedMins,
-        // Convert to hours (with 1 decimal place) for clear chart display
-        plannedHours: Number((plannedMins / 60).toFixed(1)),
-        completedHours: Number((completedMins / 60).toFixed(1)),
-        doneBlocks,
-        totalBlocks,
-      };
-    });
-  }, [days, state.days, today]);
-
+  const chartData = useMemo(
+    () => buildStudyChartData(days, state, today),
+    [days, state, today],
+  );
   // Summary KPI computations
   const metrics = useMemo(() => {
     let totalCompletedMins = 0;
@@ -197,13 +56,11 @@ export default function Analytics({
     let daysWithStudy = 0;
     let totalDoneBlocks = 0;
     let totalBlocks = 0;
-
     chartData.forEach((item) => {
       totalCompletedMins += item.completedMins;
       totalPlannedMins += item.plannedMins;
       totalDoneBlocks += item.doneBlocks;
       totalBlocks += item.totalBlocks;
-
       if (item.completedMins > 0) {
         daysWithStudy += 1;
       }
@@ -212,17 +69,14 @@ export default function Analytics({
         maxDayLabel = item.shortLabel;
       }
     });
-
     const completionRate =
       totalPlannedMins > 0
         ? Math.round((totalCompletedMins / totalPlannedMins) * 100)
         : totalCompletedMins > 0
           ? 100
           : 0;
-
     const avgMinsPerDay =
       days.length > 0 ? Math.round(totalCompletedMins / days.length) : 0;
-
     return {
       totalCompletedHours: (totalCompletedMins / 60).toFixed(1),
       totalPlannedHours: (totalPlannedMins / 60).toFixed(1),
@@ -237,12 +91,11 @@ export default function Analytics({
       totalBlocks,
     };
   }, [chartData, days]);
-
   // Subject distribution for the selected timeframe
   const subjectBreakdown = useMemo(() => {
-    const minsBySubject: Record<string, number> = {};
+    const minsBySubject = {};
     days.forEach((d) => {
-      const blocks: Block[] = state.days[d] || [];
+      const blocks = state.days[d] || [];
       blocks
         .filter((b) => b.done)
         .forEach((b) => {
@@ -250,11 +103,7 @@ export default function Analytics({
             (minsBySubject[b.subject] || 0) + (b.minutes || 0);
         });
     });
-
-    const subjectMap = new Map<string, Subject>(
-      state.subjects.map((s) => [s.id, s]),
-    );
-
+    const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
     const items = Object.entries(minsBySubject)
       .map(([subId, mins]) => {
         const sub = subjectMap.get(subId);
@@ -267,9 +116,7 @@ export default function Analytics({
         };
       })
       .sort((a, b) => b.mins - a.mins);
-
     const totalSubjectMins = items.reduce((sum, item) => sum + item.mins, 0);
-
     return items.map((item) => ({
       ...item,
       percentage:
@@ -278,17 +125,16 @@ export default function Analytics({
           : 0,
     }));
   }, [days, state.days, state.subjects]);
-
   // Method breakdown (Learn, Practise, Recall, Past paper)
   const methodBreakdown = useMemo(() => {
-    const counts: Record<string, number> = {
+    const counts = {
       Learn: 0,
       Practise: 0,
       Recall: 0,
       "Past paper": 0,
     };
     days.forEach((d) => {
-      const blocks: Block[] = state.days[d] || [];
+      const blocks = state.days[d] || [];
       blocks
         .filter((b) => b.done)
         .forEach((b) => {
@@ -305,7 +151,6 @@ export default function Analytics({
       percentage: totalMins > 0 ? Math.round((mins / totalMins) * 100) : 0,
     }));
   }, [days, state.days]);
-
   // Subject syllabus & exam completion progress across the active session
   const subjectProgressSummary = useMemo(() => {
     const activeIds = new Set(state.selected);
@@ -321,7 +166,6 @@ export default function Analytics({
       const isExamToday = daysRemaining === 0;
       const isFinished = isSyllabusFinished || isExamFinished;
       const isPaused = state.selected.length > 0 && !activeIds.has(s.id);
-
       return {
         id: s.id,
         name: s.name,
@@ -340,12 +184,10 @@ export default function Analytics({
         isPaused,
       };
     });
-
     const relevantItems =
       state.selected.length > 0
         ? items.filter((item) => !item.isPaused)
         : items;
-
     const totalTopicsAll = relevantItems.reduce(
       (sum, item) => sum + item.totalTopics,
       0,
@@ -368,7 +210,6 @@ export default function Analytics({
     const allExamsCompleted =
       relevantItems.length > 0 &&
       relevantItems.every((item) => item.isExamFinished);
-
     let allTimeCompletedMins = 0;
     let allTimeCompletedBlocks = 0;
     Object.values(state.days).forEach((blocks) => {
@@ -379,7 +220,6 @@ export default function Analytics({
         }
       });
     });
-
     return {
       items,
       relevantCount: relevantItems.length,
@@ -394,7 +234,6 @@ export default function Analytics({
       allTimeCompletedBlocks,
     };
   }, [state, today]);
-
   return (
     <div className="analytics-view">
       {/* Top Page Heading & Time Range Selector */}
@@ -402,8 +241,8 @@ export default function Analytics({
         <div>
           <h1>Progress & Analytics</h1>
           <p>
-            Study hour trends, completed schedules, and performance insights
-            for {session.name}.
+            Study hour trends, completed schedules, and performance insights for{" "}
+            {session.name}.
           </p>
         </div>
         <div className="analytics-range-selector">
@@ -443,8 +282,8 @@ export default function Analytics({
             <small>hrs</small>
           </div>
           <p>
-            Planned: {metrics.totalPlannedHours} hrs (
-            {metrics.completionRate}% completion)
+            Planned: {metrics.totalPlannedHours} hrs ({metrics.completionRate}%
+            completion)
           </p>
         </div>
 
@@ -511,75 +350,16 @@ export default function Analytics({
         </div>
 
         <div className="chart-container-wrapper">
-          {mounted ? (
-            <ResponsiveContainer width="100%" height={320}>
-              <BarChart
-                data={chartData}
-                margin={{ top: 20, right: 15, left: -10, bottom: 25 }}
-                onClick={(e: any) => {
-                  if (e && e.activePayload && e.activePayload.length) {
-                    const targetDate = e.activePayload[0].payload.date;
-                    if (targetDate) onNavigateToDay(targetDate);
-                  }
-                }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="#E8DFD3"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="shortLabel"
-                  stroke="#8C8279"
-                  fontSize={12}
-                  tickLine={false}
-                  dy={8}
-                />
-                <YAxis
-                  stroke="#8C8279"
-                  fontSize={12}
-                  tickLine={false}
-                  unit="h"
-                />
-                <Tooltip
-                  cursor={{ fill: "rgba(243, 237, 226, 0.45)" }}
-                  content={(props) => {
-                    if (!props.active || !props.payload?.length) return null;
-                    const dataPoint = props.payload[0].payload;
-                    return (
-                      <CustomTooltip
-                        active={props.active}
-                        payload={props.payload as any}
-                        label={props.label}
-                        dataPoint={dataPoint}
-                      />
-                    );
-                  }}
-                />
-                <Bar
-                  dataKey="completedHours"
-                  name="Completed"
-                  fill="#C86446"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={40}
-                />
-                <Bar
-                  dataKey="plannedHours"
-                  name="Planned"
-                  fill="#8C8279"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={40}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="chart-skeleton">Loading chart visualizer…</div>
-          )}
+          <StudyHoursChart
+            data={chartData}
+            height={320}
+            onSelectDay={onNavigateToDay}
+          />
         </div>
         <div className="chart-footer-hint">
           <small>
-            Tip: Click on any day's bar to jump directly to that date in your study
-            day planner.
+            Tip: Click on any day's bar to jump directly to that date in your
+            study day planner.
           </small>
         </div>
       </section>
@@ -880,7 +660,9 @@ export default function Analytics({
             {methodBreakdown.map((m) => (
               <div key={m.kind} className="method-row">
                 <div className="method-label">
-                  <span className={`method-badge ${m.kind.toLowerCase().replace(" ", "-")}`}>
+                  <span
+                    className={`method-badge ${m.kind.toLowerCase().replace(" ", "-")}`}
+                  >
                     {m.kind}
                   </span>
                   <span className="method-time">{m.hours} hrs</span>
@@ -901,7 +683,9 @@ export default function Analytics({
                     }}
                   />
                 </div>
-                <div className="method-percentage">{m.percentage}% of study time</div>
+                <div className="method-percentage">
+                  {m.percentage}% of study time
+                </div>
               </div>
             ))}
           </div>

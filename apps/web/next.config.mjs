@@ -1,9 +1,10 @@
-import type { NextConfig } from "next";
 import path from "node:path";
+
 const apiOrigin = (
   process.env.API_PROXY_ORIGIN || "http://127.0.0.1:4000"
 ).replace(/\/$/, "");
-const config: NextConfig = {
+
+const config = {
   poweredByHeader: false,
   reactStrictMode: true,
   transpilePackages: ["@studysprint/shared"],
@@ -26,4 +27,5 @@ const config: NextConfig = {
     ];
   },
 };
+
 export default config;

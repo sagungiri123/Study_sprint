@@ -598,6 +598,84 @@ export const bsLongLabel = (day: string) =>
     ? `${bsLabel(day)}, 2083`
     : dateLabel(day, true);
 export const allTopics = (s: Subject) => s.units.flatMap((u) => u.topics);
+export type ReadinessStatus = "unread" | "revising" | "ready";
+export type ReadinessCounts = {
+  unread: number;
+  revising: number;
+  ready: number;
+  total: number;
+};
+export type UnitReadinessSummary = {
+  unread: number;
+  revising: number;
+  ready: number;
+  totalUnits: number;
+  topics: ReadinessCounts;
+};
+export const subjectReadiness = (
+  s: Subject,
+  state: PlannerState,
+): ReadinessCounts => {
+  let unread = 0;
+  let revising = 0;
+  let ready = 0;
+  for (const t of allTopics(s)) {
+    const status = state.topics[t.id] || 0;
+    if (status === 2) ready += 1;
+    else if (status === 1) revising += 1;
+    else unread += 1;
+  }
+  return { unread, revising, ready, total: unread + revising + ready };
+};
+export const unitStatus = (u: Unit, state: PlannerState): ReadinessStatus => {
+  if (u.topics.length === 0) return "unread";
+  let ready = 0;
+  let started = 0;
+  for (const t of u.topics) {
+    const status = state.topics[t.id] || 0;
+    if (status === 2) {
+      ready += 1;
+      started += 1;
+    } else if (status === 1) {
+      started += 1;
+    }
+  }
+  if (ready === u.topics.length) return "ready";
+  if (started > 0) return "revising";
+  return "unread";
+};
+export const unitReadinessSummary = (
+  subjects: Subject[],
+  state: PlannerState,
+): UnitReadinessSummary => {
+  let unreadUnits = 0;
+  let revisingUnits = 0;
+  let readyUnits = 0;
+  const topics: ReadinessCounts = { unread: 0, revising: 0, ready: 0, total: 0 };
+  for (const s of subjects) {
+    for (const u of s.units) {
+      if (u.topics.length === 0) continue;
+      const status = unitStatus(u, state);
+      if (status === "ready") readyUnits += 1;
+      else if (status === "revising") revisingUnits += 1;
+      else unreadUnits += 1;
+      for (const t of u.topics) {
+        const ts = state.topics[t.id] || 0;
+        if (ts === 2) topics.ready += 1;
+        else if (ts === 1) topics.revising += 1;
+        else topics.unread += 1;
+        topics.total += 1;
+      }
+    }
+  }
+  return {
+    unread: unreadUnits,
+    revising: revisingUnits,
+    ready: readyUnits,
+    totalUnits: unreadUnits + revisingUnits + readyUnits,
+    topics,
+  };
+};
 export const coverage = (s: Subject, state: PlannerState) => {
   const ts = allTopics(s);
   return ts.length

@@ -12,6 +12,7 @@ import type {
   AiMessage,
   PlannerContext,
   PaperAnalysisResult,
+  ExtractedSyllabusResult,
   SuggestedPlanResult,
 } from "../src/types.js";
 export const testConfig = () =>
@@ -211,6 +212,8 @@ export const fixturePdf = Buffer.from(
 );
 export class FakeAi implements AiService {
   messagesReceived: AiMessage[][] = [];
+  analyzedPapers: string[] = [];
+  lastContext: PlannerContext | null = null;
   configured = true;
   providerName: "groq" | "ollama" | "disabled" = "groq";
 
@@ -233,7 +236,22 @@ export class FakeAi implements AiService {
   }
 
   buildSystemPrompt(context: PlannerContext): string {
-    return `System prompt for semester ${context.activeSemester || "unknown"}`;
+    this.lastContext = context;
+    const subjects = (context.subjects || [])
+      .map(
+        (s) =>
+          `${s.name} (${s.code}): ${(s.units || [])
+            .map((u) => `${u.title} [${u.topics.map((t) => t.title).join(", ")}]`)
+            .join("; ")}`,
+      )
+      .join(" | ");
+    const papers = (context.recentPapers || [])
+      .map(
+        (p) =>
+          `${p.title} [${p.paperType}] summary=${p.aiAnalysis?.summary || ""} text=${p.extractedText || ""}`,
+      )
+      .join(" | ");
+    return `System prompt for semester ${context.activeSemester || "unknown"} | subjects=${subjects} | papers=${papers}`;
   }
 
   async analyzePaper(
@@ -244,8 +262,11 @@ export class FakeAi implements AiService {
       subjectName?: string;
       courseCode?: string;
       examYear?: string;
+      paperType?: string;
+      extractedText?: string;
     },
   ): Promise<PaperAnalysisResult> {
+    this.analyzedPapers.push(metadata.title);
     return {
       summary: `Analyzed ${metadata.title}`,
       difficulty: "Moderate",
@@ -258,6 +279,32 @@ export class FakeAi implements AiService {
         },
       ],
       studyRecommendations: ["Practice resource allocation graphs"],
+    };
+  }
+
+  async extractSyllabus(
+    _paperBuffer: Buffer,
+    _contentType: string,
+    metadata: {
+      title: string;
+      subjectName?: string;
+      courseCode?: string;
+      extractedText?: string;
+    },
+  ): Promise<ExtractedSyllabusResult> {
+    return {
+      subjectName: metadata.subjectName || metadata.title,
+      courseCode: metadata.courseCode || "CACS251",
+      summary: `Extracted units for ${metadata.title}`,
+      units: [
+        {
+          title: "Unit 1: Process Management",
+          topics: [
+            { title: "CPU Scheduling", high: true },
+            { title: "Threads", high: false },
+          ],
+        },
+      ],
     };
   }
 

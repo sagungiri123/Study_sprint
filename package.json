@@ -21,7 +21,7 @@
     "test": "npm run build:shared && npm run test --workspace @studysprint/api",
     "test:integration": "npm run build:shared && npm run test:integration --workspace @studysprint/api",
     "preview:test": "npm run build:shared && node scripts/preview-test.mjs",
-    "format": "prettier --write \"apps/**/*.{ts,tsx,css,json}\" \"packages/**/*.{ts,json}\" \"scripts/*.mjs\" \"docs/*.md\" README.md package.json compose.yaml",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,js,jsx,mjs,css,json}\" \"packages/**/*.{ts,json}\" \"scripts/*.mjs\" \"docs/*.md\" README.md package.json compose.yaml",
     "test:ui": "npm run build:shared && node scripts/test-ui.mjs",
     "check": "npm run typecheck && npm test && npm run test:ui && npm run build"
   },

@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useRef, type ReactNode } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   BookOpen,
   LayoutDashboard,
@@ -13,9 +13,7 @@ import {
   ChevronRight,
   Check,
   Plus,
-  X,
   Clock3,
-  Circle,
   MoreHorizontal,
   Trash2,
   RefreshCw,
@@ -25,7 +23,6 @@ import {
   Download,
   Sparkles,
   Search,
-  Leaf,
   AlertCircle,
   CalendarCheck2,
   GraduationCap,
@@ -48,40 +45,32 @@ import {
   bsLabel,
   bsLongLabel,
   allTopics,
+  subjectReadiness,
+  unitReadinessSummary,
   coverage,
   dayBudget,
   examOn,
   rankedSubjects,
   availableMinutes,
   suggestBlocks,
-  type WorkspaceState,
-  type ExamSession,
-  type PlannerState,
-  type SubjectId,
-  type Block,
-  type Subject,
-  type CurriculumVersion,
   BCA_CURRICULUM,
   BCA_CURRICULUM_2025,
   BCA_CURRICULUM_2018,
   loadStandardSubjects,
   SEMESTERS,
   DEFAULT_TARGET,
-  subjectTarget,
 } from "../lib/planner";
 import Dialog from "./dialog";
 import PastPapers from "./past-papers";
-import AiCopilot, { type SuggestedBlock } from "./ai-copilot";
+import AiCopilot from "./ai-copilot";
 import Analytics from "./analytics";
-import type { BoardPaper } from "../lib/papers";
+import DashboardCharts from "./dashboard-charts";
 import { decodeWorkspace } from "../lib/validation";
-
-type Sync = "loading" | "saved" | "pending" | "saving" | "error" | "conflict";
-const mins = (n: number) =>
+const mins = (n) =>
   n % 60 === 0
     ? `${n / 60}h`
     : `${Math.floor(n / 60) ? `${Math.floor(n / 60)}h ` : ""}${n % 60}m`;
-function Meter({ value, color }: { value: number; color?: string }) {
+function Meter({ value, color }) {
   return (
     <div
       className="meter"
@@ -94,23 +83,16 @@ function Meter({ value, color }: { value: number; color?: string }) {
     </div>
   );
 }
-
-export default function Planner({
-  userKey,
-  userName,
-}: {
-  userKey: string;
-  userName: string;
-}) {
+export default function Planner({ userKey, userName }) {
   const firstName = userName.trim().split(/\s+/)[0] || "Student";
-  const [workspace, setWorkspace] = useState<WorkspaceState>(freshWorkspace),
-    [sync, setSync] = useState<Sync>("loading"),
+  const [workspace, setWorkspace] = useState(freshWorkspace),
+    [sync, setSync] = useState("loading"),
     [error, setError] = useState(""),
     [tick, setTick] = useState(0);
   const session = activeSession(workspace),
     state = session.state,
     SUBJECTS = state.subjects;
-  const subjectOf = (id: SubjectId) => SUBJECTS.find((s) => s.id === id)!;
+  const subjectOf = (id) => SUBJECTS.find((s) => s.id === id);
   const current = useRef(workspace),
     revision = useRef(0),
     dirty = useRef(false),
@@ -120,35 +102,111 @@ export default function Planner({
     generation = useRef(0);
   const [today, setToday] = useState(nepalToday),
     [day, setDay] = useState(nepalToday),
-    [view, setView] = useState<
-      "today" | "syllabus" | "routine" | "semesters" | "papers" | "analytics"
-    >("today"),
-    [active, setActive] = useState<SubjectId>("os");
+    [view, setView] = useState("today"),
+    [active, setActive] = useState("os");
   const [settings, setSettings] = useState(false),
-    [editor, setEditor] = useState<Block | null>(null),
+    [editor, setEditor] = useState(null),
     [filter, setFilter] = useState(""),
     [onlyOpen, setOnlyOpen] = useState(false),
+    [statusFilter, setStatusFilter] = useState("all"),
     [notice, setNotice] = useState(""),
     [replace, setReplace] = useState(false);
-  const [subjectEditor, setSubjectEditor] = useState<Subject | "new" | null>(
-    null,
-  ),
-    [sessionEditor, setSessionEditor] = useState<ExamSession | "new" | null>(
-      null,
-    ),
+  const [subjectEditor, setSubjectEditor] = useState(null),
+    [sessionEditor, setSessionEditor] = useState(null),
     [routineEditor, setRoutineEditor] = useState(false),
     [topicEditor, setTopicEditor] = useState(false),
     [targetEditor, setTargetEditor] = useState(false);
-  const [imported, setImported] = useState<WorkspaceState | null>(null);
+  const [imported, setImported] = useState(null);
   const [paperSubject, setPaperSubject] = useState(""),
     [paperBusy, setPaperBusy] = useState(false);
-  const [selectedPaperForAi, setSelectedPaperForAi] =
-    useState<BoardPaper | null>(null);
-
-  const handleApplyAiPlan = (blocks: SuggestedBlock[], targetDate: string) => {
+  const [selectedPaperForAi, setSelectedPaperForAi] = useState(null);
+  const [selectedSyllabusForAi, setSelectedSyllabusForAi] = useState(null);
+  const handleApplyAiSyllabus = (syllabus) => {
+    if (!syllabus?.units?.length) return;
+    let addedUnits = 0;
+    let addedTopics = 0;
+    mutate((p) => {
+      const codeTarget = (syllabus.courseCode || "").trim().toUpperCase();
+      const nameTarget = (syllabus.subjectName || "").trim().toLowerCase();
+      const existingSub = p.subjects.find(
+        (s) =>
+          (codeTarget && s.code.trim().toUpperCase() === codeTarget) ||
+          (nameTarget && s.name.trim().toLowerCase() === nameTarget),
+      );
+      const mergeUnits = (currentUnits) => {
+        const nextUnits = currentUnits.map((u) => ({
+          ...u,
+          topics: [...u.topics],
+        }));
+        for (const u of syllabus.units) {
+          const uTitle = String(u.title || "").trim().slice(0, 100);
+          if (!uTitle) continue;
+          let targetUnit = nextUnits.find(
+            (eu) => eu.title.toLowerCase() === uTitle.toLowerCase(),
+          );
+          if (!targetUnit) {
+            if (nextUnits.length >= 30) continue;
+            targetUnit = { title: uTitle, topics: [] };
+            nextUnits.push(targetUnit);
+            addedUnits++;
+          }
+          const seenTopics = new Set(
+            targetUnit.topics.map((t) => t.title.toLowerCase()),
+          );
+          for (const t of u.topics || []) {
+            const tTitle = String(t.title || "").trim().slice(0, 200);
+            if (
+              !tTitle ||
+              seenTopics.has(tTitle.toLowerCase()) ||
+              targetUnit.topics.length >= 100
+            )
+              continue;
+            seenTopics.add(tTitle.toLowerCase());
+            targetUnit.topics.push({
+              id: newId(),
+              title: tTitle,
+              high: Boolean(t.high),
+            });
+            addedTopics++;
+          }
+        }
+        return nextUnits;
+      };
+      if (existingSub) {
+        return {
+          ...p,
+          subjects: p.subjects.map((s) =>
+            s.id === existingSub.id ? { ...s, units: mergeUnits(s.units) } : s,
+          ),
+        };
+      }
+      if (p.subjects.length >= 30) return p;
+      const newSub = {
+        id: newId(),
+        name: (syllabus.subjectName || "Extracted Subject").slice(0, 100),
+        code: (syllabus.courseCode || "").slice(0, 30),
+        short: (
+          syllabus.courseCode ||
+          syllabus.subjectName ||
+          "SUB"
+        )
+          .replace(/[^A-Za-z0-9]/g, "")
+          .slice(0, 6)
+          .toUpperCase(),
+        date: "",
+        color: "#49734f",
+        units: mergeUnits([]),
+      };
+      return addSubject(p, newSub);
+    });
+    setNotice(
+      `Syllabus updated (${addedUnits} new unit(s), ${addedTopics} topic(s) added).`,
+    );
+  };
+  const handleApplyAiPlan = (blocks, targetDate) => {
     mutate((p) => {
       const existing = p.days[targetDate] || [];
-      const newBlocks: Block[] = blocks.map((b) => {
+      const newBlocks = blocks.map((b) => {
         const matched = p.subjects.find(
           (s) =>
             s.id.toLowerCase() === b.subject.toLowerCase() ||
@@ -174,12 +232,7 @@ export default function Planner({
     });
     setNotice(`Applied ${blocks.length} AI study block(s) to ${targetDate}!`);
   };
-
-  const handleSaveRoutine = (
-    dates: Record<string, string>,
-    examTime: string,
-    extraSubjects?: Subject[],
-  ) => {
+  const handleSaveRoutine = (dates, examTime, extraSubjects) => {
     mutateWorkspace((w) => ({
       ...w,
       sessions: w.sessions.map((ses) => {
@@ -216,13 +269,14 @@ export default function Planner({
     setNotice("Exam routine saved successfully.");
     setRoutineEditor(false);
   };
-
   const handleLoadStandardSubjects = (
-    semesterNumber: number,
-    version: CurriculumVersion = "2025",
-    replaceExisting: boolean = false,
+    semesterNumber,
+    version = "2025",
+    replaceExisting = false,
   ) => {
-    mutate((p) => loadStandardSubjects(p, semesterNumber, version, replaceExisting));
+    mutate((p) =>
+      loadStandardSubjects(p, semesterNumber, version, replaceExisting),
+    );
     setNotice(
       `Loaded standard BCA Semester ${semesterNumber} (${version === "2025" ? "New 2025" : "Legacy 2018"}) subjects.`,
     );
@@ -243,10 +297,7 @@ export default function Planner({
     try {
       const r = await fetch("/api/planner", { cache: "no-store" });
       if (!r.ok) throw Error("Your planner could not be loaded. Please retry.");
-      const data = (await r.json()) as {
-        state: WorkspaceState | null;
-        revision: number;
-      };
+      const data = await r.json();
       const serverState = data.state
         ? decodeWorkspace(data.state)
         : freshWorkspace();
@@ -258,7 +309,7 @@ export default function Planner({
           next = decodeWorkspace(backup.state);
           recovered = true;
         }
-      } catch { }
+      } catch {}
       revision.current = data.revision;
       current.current = next;
       setWorkspace(next);
@@ -268,7 +319,7 @@ export default function Planner({
       setSync(recovered ? "pending" : "saved");
       if (recovered) setNotice("Restored unsynced changes from this device.");
     } catch (e) {
-      setError((e as Error).message);
+      setError(e.message);
       setSync("error");
     }
   }
@@ -277,7 +328,7 @@ export default function Planner({
     const timer = setInterval(() => setToday(nepalToday()), 60000);
     return () => clearInterval(timer);
   }, []);
-  function mutateWorkspace(fn: (s: WorkspaceState) => WorkspaceState) {
+  function mutateWorkspace(fn) {
     if (!loaded.current || blocked.current) return;
     const next = fn(current.current);
     current.current = next;
@@ -289,9 +340,9 @@ export default function Planner({
         key,
         JSON.stringify({ revision: revision.current, state: next }),
       );
-    } catch { }
+    } catch {}
   }
-  function mutate(fn: (s: PlannerState) => PlannerState) {
+  function mutate(fn) {
     mutateWorkspace((w) => ({
       ...w,
       sessions: w.sessions.map((x) =>
@@ -299,7 +350,7 @@ export default function Planner({
       ),
     }));
   }
-  function switchSession(id: string) {
+  function switchSession(id) {
     if (paperBusy) return;
     mutateWorkspace((w) => ({ ...w, activeSessionId: id }));
     setDay(today);
@@ -330,7 +381,7 @@ export default function Planner({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ state: snapshot, revision: rev }),
         });
-        const result = (await r.json()) as { revision: number; error?: string };
+        const result = await r.json();
         if (!r.ok) {
           if (r.status === 409) blocked.current = true;
           throw Error(result.error || "Unable to sync changes.");
@@ -341,7 +392,7 @@ export default function Planner({
           dirty.current = false;
           try {
             localStorage.removeItem(key);
-          } catch { }
+          } catch {}
           setSync("saved");
         } else {
           try {
@@ -352,12 +403,12 @@ export default function Planner({
                 state: current.current,
               }),
             );
-          } catch { }
+          } catch {}
           setSync("pending");
         }
         setError("");
       } catch (e) {
-        setError((e as Error).message);
+        setError(e.message);
         setSync(blocked.current ? "conflict" : "error");
       } finally {
         saving.current = false;
@@ -374,10 +425,7 @@ export default function Planner({
       try {
         const r = await fetch("/api/planner", { cache: "no-store" });
         if (!r.ok) return;
-        const data = (await r.json()) as {
-          state: WorkspaceState | null;
-          revision: number;
-        };
+        const data = await r.json();
         if (data.revision !== revision.current && data.state) {
           const next = decodeWorkspace(data.state);
           if (dirty.current || saving.current) return;
@@ -386,9 +434,9 @@ export default function Planner({
           setWorkspace(next);
           setSync("saved");
         }
-      } catch { }
+      } catch {}
     }
-    const unload = (e: BeforeUnloadEvent) => {
+    const unload = (e) => {
       if (dirty.current) {
         e.preventDefault();
         e.returnValue = "";
@@ -426,12 +474,20 @@ export default function Planner({
     : 0;
   const ts = selected.flatMap(allTopics);
   const doneTopics = ts.filter((t) => state.topics[t.id] === 2).length;
+  const unitSummary = unitReadinessSummary(selected, state);
   const targets = state.targets || {};
-  const subjectTargetList = SUBJECTS.map((s) => targets[s.id] ?? DEFAULT_TARGET);
-  const minTarget = subjectTargetList.length ? Math.min(...subjectTargetList) : DEFAULT_TARGET;
-  const maxTarget = subjectTargetList.length ? Math.max(...subjectTargetList) : DEFAULT_TARGET;
+  const subjectTargetList = SUBJECTS.map(
+    (s) => targets[s.id] ?? DEFAULT_TARGET,
+  );
+  const minTarget = subjectTargetList.length
+    ? Math.min(...subjectTargetList)
+    : DEFAULT_TARGET;
+  const maxTarget = subjectTargetList.length
+    ? Math.max(...subjectTargetList)
+    : DEFAULT_TARGET;
   const hasCustomTargets = Object.keys(targets).length > 0;
-  const targetDisplay = minTarget === maxTarget ? `${minTarget}` : `${minTarget}–${maxTarget}`;
+  const targetDisplay =
+    minTarget === maxTarget ? `${minTarget}` : `${minTarget}–${maxTarget}`;
   const budget = dayBudget(day, state),
     blocks = state.days[day] || [],
     allocated = blocks.reduce((n, b) => n + b.minutes, 0),
@@ -444,7 +500,7 @@ export default function Planner({
     day,
     -((new Date(day + "T00:00:00Z").getUTCDay() + 6) % 7),
   );
-  function setBlocks(bs: Block[]) {
+  function setBlocks(bs) {
     mutate((s) => ({ ...s, days: { ...s.days, [day]: bs } }));
   }
   function makePlan() {
@@ -491,12 +547,26 @@ export default function Planner({
     URL.revokeObjectURL(url);
     setNotice("Backup downloaded.");
   }
-  function focusSubject(id: SubjectId) {
+  function focusSubject(id) {
     setActive(id);
     setView("syllabus");
     setFilter("");
+    setStatusFilter("all");
   }
-  function toggleSelection(id: SubjectId) {
+  function openSyllabusByStatus(statusKey) {
+    const targetNum = Number(statusKey);
+    const hasMatch = (s) =>
+      s && allTopics(s).some((t) => (state.topics[t.id] || 0) === targetNum);
+    if (!hasMatch(activeSubject)) {
+      const nextMatch = selected.find(hasMatch);
+      if (nextMatch) setActive(nextMatch.id);
+    }
+    setStatusFilter(String(statusKey));
+    setOnlyOpen(false);
+    setFilter("");
+    setView("syllabus");
+  }
+  function toggleSelection(id) {
     if (state.selected.includes(id) && state.selected.length === 1) {
       setNotice("Keep at least one subject selected.");
       return;
@@ -508,7 +578,7 @@ export default function Planner({
         : [...s.selected, id],
     }));
   }
-  function topicStatus(id: string, value: 0 | 1 | 2) {
+  function topicStatus(id, value) {
     mutate((s) => ({ ...s, topics: { ...s.topics, [id]: value } }));
   }
   return (
@@ -540,7 +610,7 @@ export default function Planner({
               disabled={paperBusy}
               onClick={() => {
                 if (item.id === "papers") setPaperSubject("");
-                setView(item.id as typeof view);
+                setView(item.id);
               }}
             >
               <item.icon size={19} />
@@ -671,7 +741,7 @@ export default function Planner({
                     onClick={() => {
                       try {
                         localStorage.removeItem(key);
-                      } catch { }
+                      } catch {}
                       generation.current++;
                       load();
                     }}
@@ -728,7 +798,14 @@ export default function Planner({
                     routine is announced. Progress and daily plans stay separate
                     from your other semesters.
                   </p>
-                  <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", justifyContent: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "0.75rem",
+                      flexWrap: "wrap",
+                      justifyContent: "center",
+                    }}
+                  >
                     <button
                       className="button primary"
                       onClick={() => setSubjectEditor("new")}
@@ -742,8 +819,12 @@ export default function Planner({
                           className="button outline"
                           type="button"
                           onClick={() => {
-                            mutate((p) => loadStandardSubjects(p, session.semester, "2025"));
-                            setNotice(`Loaded Semester ${session.semester} New 2025 TU BCA subjects.`);
+                            mutate((p) =>
+                              loadStandardSubjects(p, session.semester, "2025"),
+                            );
+                            setNotice(
+                              `Loaded Semester ${session.semester} New 2025 TU BCA subjects.`,
+                            );
                           }}
                         >
                           <Sparkles size={16} />
@@ -753,8 +834,12 @@ export default function Planner({
                           className="button soft"
                           type="button"
                           onClick={() => {
-                            mutate((p) => loadStandardSubjects(p, session.semester, "2018"));
-                            setNotice(`Loaded Semester ${session.semester} Legacy 2018 TU BCA subjects.`);
+                            mutate((p) =>
+                              loadStandardSubjects(p, session.semester, "2018"),
+                            );
+                            setNotice(
+                              `Loaded Semester ${session.semester} Legacy 2018 TU BCA subjects.`,
+                            );
                           }}
                         >
                           <Download size={15} />
@@ -772,7 +857,8 @@ export default function Planner({
                   <div>
                     <h1>Today’s Plan</h1>
                     <p>
-                      {dateLabel(today)} · {bsLongLabel(today)} · {mins(state.dailyMinutes)} daily target
+                      {dateLabel(today)} · {bsLongLabel(today)} ·{" "}
+                      {mins(state.dailyMinutes)} daily target
                     </p>
                   </div>
                   <button
@@ -811,18 +897,22 @@ export default function Planner({
                     <div className="stat-value">
                       {next
                         ? Math.round(
-                          (availableMinutes(
-                            today,
-                            state.dates[next.id],
-                            state,
-                          ) /
-                            60) *
-                          10,
-                        ) / 10
+                            (availableMinutes(
+                              today,
+                              state.dates[next.id],
+                              state,
+                            ) /
+                              60) *
+                              10,
+                          ) / 10
                         : 0}
                       <small>hours left</small>
                     </div>
-                    <p>{next ? `Available before ${next.name}` : "Based on daily allocation"}</p>
+                    <p>
+                      {next
+                        ? `Available before ${next.name}`
+                        : "Based on daily allocation"}
+                    </p>
                   </div>
                   <div className="stat">
                     <span className="stat-label">
@@ -852,7 +942,14 @@ export default function Planner({
                   >
                     <span className="stat-label">
                       Target Score
-                      <span className="stat-edit-icon" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span
+                        className="stat-edit-icon"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                        }}
+                      >
                         <Pencil size={12} />
                         <Target size={16} />
                       </span>
@@ -868,6 +965,89 @@ export default function Planner({
                     </p>
                   </div>
                 </section>
+                <section
+                  className="unit-status-section"
+                  aria-label="Unit readiness overview"
+                >
+                  <div className="unit-status-grid">
+                    {[
+                      {
+                        key: "0",
+                        variant: "unread",
+                        label: "Unread",
+                        units: unitSummary.unread,
+                        topics: unitSummary.topics.unread,
+                        color: "#C78C76",
+                        note: "Not started yet",
+                      },
+                      {
+                        key: "1",
+                        variant: "revising",
+                        label: "Revising",
+                        units: unitSummary.revising,
+                        topics: unitSummary.topics.revising,
+                        color: "#D9822B",
+                        note: "In progress",
+                      },
+                      {
+                        key: "2",
+                        variant: "ready",
+                        label: "Ready",
+                        units: unitSummary.ready,
+                        topics: unitSummary.topics.ready,
+                        color: "#5C7A67",
+                        note: "Closed-book ready",
+                      },
+                    ].map((card) => {
+                      const pct = unitSummary.topics.total
+                        ? Math.round(
+                            (card.topics / unitSummary.topics.total) * 100,
+                          )
+                        : 0;
+                      return (
+                        <button
+                          key={card.variant}
+                          type="button"
+                          className={`panel unit-status-card ${card.variant}`}
+                          aria-label={`${card.label}: ${card.units} ${card.units === 1 ? "unit" : "units"}, ${card.topics} ${card.topics === 1 ? "topic" : "topics"}`}
+                          onClick={() => openSyllabusByStatus(card.key)}
+                        >
+                          <div className="unit-status-head">
+                            <span className="unit-status-label">
+                              <i
+                                className="unit-status-dot"
+                                style={{ background: card.color }}
+                              />
+                              {card.label}
+                            </span>
+                            <span className="unit-status-pct">{pct}%</span>
+                          </div>
+                          <div className="unit-status-value">
+                            <strong>{card.units}</strong>
+                            <span>
+                              {card.units === 1 ? "unit" : "units"} ·{" "}
+                              {card.topics}{" "}
+                              {card.topics === 1 ? "topic" : "topics"}
+                            </span>
+                          </div>
+                          <Meter value={pct} color={card.color} />
+                          <div className="unit-status-foot">
+                            <small>{card.note}</small>
+                            <ArrowUpRight size={13} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+                <DashboardCharts
+                  state={state}
+                  subjects={selected}
+                  today={today}
+                  onSelectDay={(targetDate) => setDay(targetDate)}
+                  onSelectSubject={(subjectId) => focusSubject(subjectId)}
+                  onOpenAnalytics={() => setView("analytics")}
+                />
                 <div className="dashboard-grid">
                   <div className="daily-area">
                     <section className="panel day-planner">
@@ -977,11 +1157,9 @@ export default function Planner({
                               <article
                                 key={b.id}
                                 className={`study-block ${b.done ? "completed" : ""}`}
-                                style={
-                                  {
-                                    "--subject-color": s.color,
-                                  } as React.CSSProperties
-                                }
+                                style={{
+                                  "--subject-color": s.color,
+                                }}
                               >
                                 <button
                                   className="block-check"
@@ -1149,9 +1327,7 @@ export default function Planner({
                         <h3>Where to focus</h3>
                         <span className="mini-badge">AUTO</span>
                       </div>
-                      <p>
-                        Ranked by upcoming exam dates and priority weight.
-                      </p>
+                      <p>Ranked by upcoming exam dates and priority weight.</p>
                       {ranks.slice(0, 3).map((s, i) => (
                         <button
                           className="focus-row"
@@ -1315,6 +1491,17 @@ export default function Planner({
                           onChange={(e) => setFilter(e.target.value)}
                         />
                       </label>
+                      <select
+                        aria-label="Filter by readiness"
+                        className="status-filter-select"
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                      >
+                        <option value="all">All statuses</option>
+                        <option value="0">Unread</option>
+                        <option value="1">Revising</option>
+                        <option value="2">Ready</option>
+                      </select>
                       <label className="checkbox-label">
                         <input
                           type="checkbox"
@@ -1327,7 +1514,7 @@ export default function Planner({
                     <div className="status-legend">
                       <span>
                         <i className="status-dot red" />
-                        To learn
+                        Unread
                       </span>
                       <span>
                         <i className="status-dot yellow" />
@@ -1346,13 +1533,17 @@ export default function Planner({
                       </p>
                     )}
                     {activeSubject.units.map((u, i) => {
-                      const topics = u.topics.filter(
-                        (t) =>
+                      const topics = u.topics.filter((t) => {
+                        const topicVal = state.topics[t.id] || 0;
+                        return (
                           t.title
                             .toLowerCase()
                             .includes(filter.toLowerCase()) &&
-                          (!onlyOpen || state.topics[t.id] !== 2),
-                      );
+                          (!onlyOpen || topicVal !== 2) &&
+                          (statusFilter === "all" ||
+                            String(topicVal) === statusFilter)
+                        );
+                      });
                       if (!topics.length) return null;
                       return (
                         <section className="unit" key={u.title}>
@@ -1403,13 +1594,10 @@ export default function Planner({
                                   value={status}
                                   className={`readiness status-${status}`}
                                   onChange={(e) =>
-                                    topicStatus(
-                                      t.id,
-                                      Number(e.target.value) as 0 | 1 | 2,
-                                    )
+                                    topicStatus(t.id, Number(e.target.value))
                                   }
                                 >
-                                  <option value={0}>To learn</option>
+                                  <option value={0}>Unread</option>
                                   <option value={1}>Revising</option>
                                   <option value={2}>Ready</option>
                                 </select>
@@ -1419,21 +1607,25 @@ export default function Planner({
                         </section>
                       );
                     })}
-                    {allTopics(activeSubject).filter(
-                      (t) =>
+                    {allTopics(activeSubject).filter((t) => {
+                      const topicVal = state.topics[t.id] || 0;
+                      return (
                         t.title.toLowerCase().includes(filter.toLowerCase()) &&
-                        (!onlyOpen || state.topics[t.id] !== 2),
-                    ).length === 0 && (
-                        <div className="empty-plan">
-                          <CheckCheck size={28} />
-                          <h3>
-                            {onlyOpen && !filter
-                              ? "All topics are ready. Keep practising!"
-                              : "No matching topics"}
-                          </h3>
-                          <p>Change the search or revision filter to see more.</p>
-                        </div>
-                      )}
+                        (!onlyOpen || topicVal !== 2) &&
+                        (statusFilter === "all" ||
+                          String(topicVal) === statusFilter)
+                      );
+                    }).length === 0 && (
+                      <div className="empty-plan">
+                        <CheckCheck size={28} />
+                        <h3>
+                          {onlyOpen && !filter
+                            ? "All topics are ready. Keep practising!"
+                            : "No matching topics"}
+                        </h3>
+                        <p>Change the search or revision filter to see more.</p>
+                      </div>
+                    )}
                     <div className="source-note">
                       <BookOpen size={15} />
                       <p>
@@ -1454,13 +1646,15 @@ export default function Planner({
                   <>
                     <div className="page-heading">
                       <div>
-                        <div className="eyebrow">THE ROAD TO YOUR FINISH LINE</div>
+                        <div className="eyebrow">
+                          THE ROAD TO YOUR FINISH LINE
+                        </div>
                         <h1>
                           Your exams. A clear path<span>.</span>
                         </h1>
                         <p>
-                          Semester {session.semester} · {session.examTime} · Nepal
-                          time. Dates below use the English (AD) calendar.
+                          Semester {session.semester} · {session.examTime} ·
+                          Nepal time. Dates below use the English (AD) calendar.
                         </p>
                       </div>
                       <div className="routine-head-actions">
@@ -1503,9 +1697,9 @@ export default function Planner({
                             : "Add dates when your exam routine is announced."}
                         </strong>
                         <p>
-                          Normal study days: {mins(state.dailyMinutes)}. Exam days:
-                          up to {mins(state.examMinutes)} of optional light review.
-                          Breaks are extra.
+                          Normal study days: {mins(state.dailyMinutes)}. Exam
+                          days: up to {mins(state.examMinutes)} of optional
+                          light review. Breaks are extra.
                         </p>
                       </div>
                       <button
@@ -1597,7 +1791,10 @@ export default function Planner({
                                     value={d}
                                     onInput={(e) => {
                                       const value = e.currentTarget.value;
-                                      if (!value || e.currentTarget.validity.valid)
+                                      if (
+                                        !value ||
+                                        e.currentTarget.validity.valid
+                                      )
                                         mutate((p) => ({
                                           ...p,
                                           dates: { ...p.dates, [s.id]: value },
@@ -1607,7 +1804,13 @@ export default function Planner({
                                 </label>
                                 <label>
                                   Target / 60
-                                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      gap: "6px",
+                                      alignItems: "center",
+                                    }}
+                                  >
                                     <input
                                       aria-label={`${s.name} target score`}
                                       type="number"
@@ -1615,14 +1818,21 @@ export default function Planner({
                                       max={60}
                                       step={1}
                                       placeholder={String(DEFAULT_TARGET)}
-                                      value={state.targets?.[s.id] ?? DEFAULT_TARGET}
+                                      value={
+                                        state.targets?.[s.id] ?? DEFAULT_TARGET
+                                      }
                                       onChange={(e) => {
                                         const val = e.target.value;
                                         if (val === "") {
                                           mutate((p) => {
-                                            const nextTargets = { ...p.targets };
+                                            const nextTargets = {
+                                              ...p.targets,
+                                            };
                                             delete nextTargets[s.id];
-                                            return { ...p, targets: nextTargets };
+                                            return {
+                                              ...p,
+                                              targets: nextTargets,
+                                            };
                                           });
                                           return;
                                         }
@@ -1643,7 +1853,8 @@ export default function Planner({
                                       }}
                                     />
                                     {state.targets?.[s.id] !== undefined &&
-                                      state.targets[s.id] !== DEFAULT_TARGET && (
+                                      state.targets[s.id] !==
+                                        DEFAULT_TARGET && (
                                         <button
                                           type="button"
                                           className="icon-button"
@@ -1651,9 +1862,14 @@ export default function Planner({
                                           aria-label={`Reset ${s.name} target to default`}
                                           onClick={() => {
                                             mutate((p) => {
-                                              const nextTargets = { ...p.targets };
+                                              const nextTargets = {
+                                                ...p.targets,
+                                              };
                                               delete nextTargets[s.id];
-                                              return { ...p, targets: nextTargets };
+                                              return {
+                                                ...p,
+                                                targets: nextTargets,
+                                              };
                                             });
                                           }}
                                         >
@@ -1679,7 +1895,9 @@ export default function Planner({
                                           : Number(e.target.value);
                                       if (
                                         n === undefined ||
-                                        (Number.isInteger(n) && n >= 0 && n <= 60)
+                                        (Number.isInteger(n) &&
+                                          n >= 0 &&
+                                          n <= 60)
                                       )
                                         mutate((p) => ({
                                           ...p,
@@ -1698,14 +1916,16 @@ export default function Planner({
                                 {mock !== undefined && (
                                   <small
                                     className={
-                                      mock >= (state.targets?.[s.id] ?? DEFAULT_TARGET)
+                                      mock >=
+                                      (state.targets?.[s.id] ?? DEFAULT_TARGET)
                                         ? "mock-good"
                                         : "mock-review"
                                     }
                                   >
-                                    {mock >= (state.targets?.[s.id] ?? DEFAULT_TARGET)
+                                    {mock >=
+                                    (state.targets?.[s.id] ?? DEFAULT_TARGET)
                                       ? "Practice goal reached"
-                                      : `${(state.targets?.[s.id] ?? DEFAULT_TARGET) - mock} marks to your ${(state.targets?.[s.id] ?? DEFAULT_TARGET)}+ practice goal`}
+                                      : `${(state.targets?.[s.id] ?? DEFAULT_TARGET) - mock} marks to your ${state.targets?.[s.id] ?? DEFAULT_TARGET}+ practice goal`}
                                   </small>
                                 )}
                               </div>
@@ -1736,8 +1956,8 @@ export default function Planner({
                                     : "First scheduled paper"}
                                 </span>
                                 <p>
-                                  Practise past questions, use closed-book recall
-                                  and revisit your error log.
+                                  Practise past questions, use closed-book
+                                  recall and revisit your error log.
                                 </p>
                               </div>
                             );
@@ -1764,7 +1984,9 @@ export default function Planner({
                       <button
                         type="button"
                         className="button primary"
-                        onClick={() => handleLoadStandardSubjects(session.semester, "2025")}
+                        onClick={() =>
+                          handleLoadStandardSubjects(session.semester, "2025")
+                        }
                       >
                         <Sparkles size={16} />
                         Load New 2025 BCA Semester {session.semester} Subjects
@@ -1772,7 +1994,9 @@ export default function Planner({
                       <button
                         type="button"
                         className="button soft"
-                        onClick={() => handleLoadStandardSubjects(session.semester, "2018")}
+                        onClick={() =>
+                          handleLoadStandardSubjects(session.semester, "2018")
+                        }
                       >
                         <Download size={15} />
                         Load Legacy 2018 Subjects
@@ -1892,7 +2116,13 @@ export default function Planner({
                         added later.
                       </p>
                     </div>
-                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "0.5rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
                       {session.state.subjects.length === 0 &&
                         session.semester >= 1 &&
                         session.semester <= 8 && (
@@ -1902,7 +2132,11 @@ export default function Planner({
                               type="button"
                               onClick={() => {
                                 mutate((p) =>
-                                  loadStandardSubjects(p, session.semester, "2025"),
+                                  loadStandardSubjects(
+                                    p,
+                                    session.semester,
+                                    "2025",
+                                  ),
                                 );
                                 setNotice(
                                   `Loaded Semester ${session.semester} New 2025 TU BCA subjects.`,
@@ -1917,7 +2151,11 @@ export default function Planner({
                               type="button"
                               onClick={() => {
                                 mutate((p) =>
-                                  loadStandardSubjects(p, session.semester, "2018"),
+                                  loadStandardSubjects(
+                                    p,
+                                    session.semester,
+                                    "2018",
+                                  ),
                                 );
                                 setNotice(
                                   `Loaded Semester ${session.semester} Legacy 2018 TU BCA subjects.`,
@@ -1983,7 +2221,8 @@ export default function Planner({
                       <h3>No subjects yet.</h3>
                       <p>
                         Your semester subjects and progress stay in their own
-                        session. Add this semester’s subjects when you are ready.
+                        session. Add this semester’s subjects when you are
+                        ready.
                       </p>
                     </div>
                   )}
@@ -1996,6 +2235,7 @@ export default function Planner({
                 initialSubject={paperSubject}
                 onBusy={setPaperBusy}
                 onAnalyzePaper={(p) => setSelectedPaperForAi(p)}
+                onExtractSyllabus={(p) => setSelectedSyllabusForAi(p)}
               />
             )}
             {view === "analytics" && (
@@ -2041,7 +2281,7 @@ export default function Planner({
             disabled={paperBusy}
             onClick={() => {
               if (x.id === "papers") setPaperSubject("");
-              setView(x.id as typeof view);
+              setView(x.id);
             }}
           >
             <x.icon size={20} />
@@ -2127,9 +2367,14 @@ export default function Planner({
             <Plus size={15} />
             Add subject to semester {session.semester}
           </button>
-          <div className="bca-syllabus-selector-panel" style={{ marginTop: 14 }}>
+          <div
+            className="bca-syllabus-selector-panel"
+            style={{ marginTop: 14 }}
+          >
             <div className="bca-syllabus-header">
-              <span className="bca-syllabus-label">TU BCA Semester {session.semester} Curriculum Load</span>
+              <span className="bca-syllabus-label">
+                TU BCA Semester {session.semester} Curriculum Load
+              </span>
             </div>
             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
               <button
@@ -2257,7 +2502,7 @@ export default function Planner({
                 aria-label="Block subject"
                 value={editor.subject}
                 onChange={(e) =>
-                  setEditor({ ...editor, subject: e.target.value as SubjectId })
+                  setEditor({ ...editor, subject: e.target.value })
                 }
               >
                 {SUBJECTS.filter(
@@ -2317,7 +2562,7 @@ export default function Planner({
                   onChange={(e) =>
                     setEditor({
                       ...editor,
-                      kind: e.target.value as Block["kind"],
+                      kind: e.target.value,
                     })
                   }
                 >
@@ -2332,9 +2577,9 @@ export default function Planner({
                 Math.max(
                   0,
                   budget -
-                  blocks
-                    .filter((b) => b.id !== editor.id)
-                    .reduce((n, b) => n + b.minutes, 0),
+                    blocks
+                      .filter((b) => b.id !== editor.id)
+                      .reduce((n, b) => n + b.minutes, 0),
                 ),
               )}{" "}
               available for this block.
@@ -2429,13 +2674,13 @@ export default function Planner({
               return subjectEditor === "new"
                 ? addSubject(p, subject, targetScore)
                 : {
-                  ...p,
-                  subjects: p.subjects.map((x) =>
-                    x.id === subject.id ? subject : x,
-                  ),
-                  dates: { ...p.dates, [subject.id]: subject.date },
-                  targets: nextTargets,
-                };
+                    ...p,
+                    subjects: p.subjects.map((x) =>
+                      x.id === subject.id ? subject : x,
+                    ),
+                    dates: { ...p.dates, [subject.id]: subject.date },
+                    targets: nextTargets,
+                  };
             });
             setActive(subject.id);
             setSubjectEditor(null);
@@ -2475,20 +2720,20 @@ export default function Planner({
               sessions:
                 sessionEditor === "new"
                   ? [
-                    ...w.sessions,
-                    {
-                      ...data,
-                      id,
-                      state: loadStandardSubjects(
-                        emptyState(),
-                        data.semester,
-                        data.curriculumVersion || "2025",
-                      ),
-                    },
-                  ]
+                      ...w.sessions,
+                      {
+                        ...data,
+                        id,
+                        state: loadStandardSubjects(
+                          emptyState(),
+                          data.semester,
+                          data.curriculumVersion || "2025",
+                        ),
+                      },
+                    ]
                   : w.sessions.map((x) =>
-                    x.id === id ? { ...x, ...data } : x,
-                  ),
+                      x.id === id ? { ...x, ...data } : x,
+                    ),
             }));
             setSessionEditor(null);
             setView("semesters");
@@ -2529,10 +2774,10 @@ export default function Planner({
                   ...x,
                   units: exists
                     ? x.units.map((u) =>
-                      u.title === unit
-                        ? { ...u, topics: [...u.topics, topic] }
-                        : u,
-                    )
+                        u.title === unit
+                          ? { ...u, topics: [...u.topics, topic] }
+                          : u,
+                      )
                     : [...x.units, { title: unit, topics: [topic] }],
                 };
               }),
@@ -2569,7 +2814,10 @@ export default function Planner({
         todayDate={today}
         selectedPaper={selectedPaperForAi}
         onClearSelectedPaper={() => setSelectedPaperForAi(null)}
+        selectedSyllabusPaper={selectedSyllabusForAi}
+        onClearSelectedSyllabusPaper={() => setSelectedSyllabusForAi(null)}
         onApplyPlan={handleApplyAiPlan}
+        onApplySyllabus={handleApplyAiSyllabus}
         onApplyRoutine={(dates, examTime) =>
           handleSaveRoutine(dates, examTime || "")
         }
@@ -2577,22 +2825,8 @@ export default function Planner({
     </div>
   );
 }
-function SubjectCard({
-  s,
-  state,
-  today,
-  open,
-  edit,
-  setPriority,
-}: {
-  s: Subject;
-  state: PlannerState;
-  today: string;
-  open: () => void;
-  edit: () => void;
-  setPriority: (n: number) => void;
-}) {
-  const ready = allTopics(s).filter((t) => state.topics[t.id] === 2).length;
+function SubjectCard({ s, state, today, open, edit, setPriority }) {
+  const counts = subjectReadiness(s, state);
   const remaining = state.dates[s.id]
     ? daysBetween(today, state.dates[s.id])
     : Infinity;
@@ -2624,9 +2858,23 @@ function SubjectCard({
       <Meter value={coverage(s, state) * 100} color={s.color} />
       <div className="subject-progress">
         <span>
-          {ready} / {allTopics(s).length} ready
+          {counts.ready} / {counts.total} ready
         </span>
         <strong>{Math.round(coverage(s, state) * 100)}%</strong>
+      </div>
+      <div className="subject-readiness-row" aria-label={`${s.name} topic readiness`}>
+        <span>
+          <i className="status-dot red" />
+          {counts.unread} unread
+        </span>
+        <span>
+          <i className="status-dot yellow" />
+          {counts.revising} revising
+        </span>
+        <span>
+          <i className="status-dot green" />
+          {counts.ready} ready
+        </span>
       </div>
       <label className="priority-select">
         Priority
@@ -2647,37 +2895,23 @@ function SubjectCard({
     </article>
   );
 }
-
-function SubjectDialog({
-  semester,
-  subject,
-  date,
-  target,
-  onClose,
-  onSave,
-}: {
-  semester?: number;
-  subject?: Subject;
-  date: string;
-  target?: number;
-  onClose: () => void;
-  onSave: (subject: Subject, target?: number) => void;
-}) {
+function SubjectDialog({ semester, subject, date, target, onClose, onSave }) {
   const [name, setName] = useState(subject?.name || ""),
     [code, setCode] = useState(subject?.code || ""),
     [short, setShort] = useState(subject?.short || ""),
     [examDate, setExamDate] = useState(date),
-    [targetVal, setTargetVal] = useState<string>(
+    [targetVal, setTargetVal] = useState(
       target !== undefined ? String(target) : "",
     ),
     [color, setColor] = useState(subject?.color || "#49734f"),
     [topics, setTopics] = useState(""),
     [formError, setFormError] = useState("");
-  const [curriculumVersion, setCurriculumVersion] = useState<CurriculumVersion>("2025");
+  const [curriculumVersion, setCurriculumVersion] = useState("2025");
   const activeOptions = semester
-    ? (curriculumVersion === "2025" ? BCA_CURRICULUM_2025 : BCA_CURRICULUM_2018).filter(
-        (b) => b.semester === semester,
-      )
+    ? (curriculumVersion === "2025"
+        ? BCA_CURRICULUM_2025
+        : BCA_CURRICULUM_2018
+      ).filter((b) => b.semester === semester)
     : [];
   const allCurriculumOptions = semester
     ? BCA_CURRICULUM.filter((b) => b.semester === semester)
@@ -2719,7 +2953,9 @@ function SubjectDialog({
               parsedTarget < 1 ||
               parsedTarget > 60)
           ) {
-            setFormError("Target score must be a whole number between 1 and 60.");
+            setFormError(
+              "Target score must be a whole number between 1 and 60.",
+            );
             return;
           }
           onSave(
@@ -2742,15 +2978,15 @@ function SubjectDialog({
                 subject?.units ||
                 (topicNames.length
                   ? [
-                    {
-                      title: "My syllabus",
-                      topics: topicNames.map((title) => ({
-                        id: newId(),
-                        title,
-                        high: false,
-                      })),
-                    },
-                  ]
+                      {
+                        title: "My syllabus",
+                        topics: topicNames.map((title) => ({
+                          id: newId(),
+                          title,
+                          high: false,
+                        })),
+                      },
+                    ]
                   : []),
             },
             parsedTarget,
@@ -2760,7 +2996,9 @@ function SubjectDialog({
         {semester && (
           <div className="bca-syllabus-selector-panel">
             <div className="bca-syllabus-header">
-              <span className="bca-syllabus-label">TU BCA Suggestions (Sem {semester}):</span>
+              <span className="bca-syllabus-label">
+                TU BCA Suggestions (Sem {semester}):
+              </span>
               <div className="bca-version-pills">
                 <button
                   type="button"
@@ -2803,7 +3041,9 @@ function SubjectDialog({
           Subject name
           <input
             aria-label="Subject name"
-            list={allCurriculumOptions.length ? "suggested-bca-subjects" : undefined}
+            list={
+              allCurriculumOptions.length ? "suggested-bca-subjects" : undefined
+            }
             required
             maxLength={100}
             placeholder="Enter your subject name"
@@ -2826,7 +3066,8 @@ function SubjectDialog({
             <datalist id="suggested-bca-subjects">
               {allCurriculumOptions.map((b) => (
                 <option key={`${b.version}-${b.code}`} value={b.name}>
-                  {b.code} · {b.name} ({b.version === "2025" ? "New 2025" : "Legacy 2018"})
+                  {b.code} · {b.name} (
+                  {b.version === "2025" ? "New 2025" : "Legacy 2018"})
                 </option>
               ))}
             </datalist>
@@ -2930,41 +3171,24 @@ function SubjectDialog({
     </Dialog>
   );
 }
-
-function TargetDialog({
-  subjects,
-  targets,
-  mocks,
-  onClose,
-  onSave,
-}: {
-  subjects: Subject[];
-  targets: Partial<Record<SubjectId, number>>;
-  mocks: Partial<Record<SubjectId, number>>;
-  onClose: () => void;
-  onSave: (targets: Partial<Record<SubjectId, number>>) => void;
-}) {
-  const [draft, setDraft] = useState<Partial<Record<SubjectId, number>>>({
+function TargetDialog({ subjects, targets, mocks, onClose, onSave }) {
+  const [draft, setDraft] = useState({
     ...targets,
   });
   const [error, setError] = useState("");
-
   const hasAnyCustom = Object.keys(draft).length > 0;
-
   function handleResetAll() {
     setDraft({});
     setError("");
   }
-
-  function handleResetSubject(id: SubjectId) {
+  function handleResetSubject(id) {
     setDraft((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
   }
-
-  function handleSetSubjectTarget(id: SubjectId, valStr: string) {
+  function handleSetSubjectTarget(id, valStr) {
     if (valStr.trim() === "") {
       handleResetSubject(id);
       return;
@@ -2980,8 +3204,7 @@ function TargetDialog({
       [id]: val,
     }));
   }
-
-  function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e) {
     e.preventDefault();
     for (const score of Object.values(draft)) {
       if (
@@ -2994,7 +3217,6 @@ function TargetDialog({
     }
     onSave(draft);
   }
-
   return (
     <Dialog title="Subject Target Scores" onClose={onClose}>
       <p className="dialog-description">
@@ -3109,23 +3331,10 @@ function TargetDialog({
     </Dialog>
   );
 }
-
-function SessionDialog({
-  session,
-  onClose,
-  onSave,
-}: {
-  session?: ExamSession;
-  onClose: () => void;
-  onSave: (
-    data: Pick<ExamSession, "name" | "semester" | "examTime"> & {
-      curriculumVersion?: CurriculumVersion;
-    },
-  ) => void;
-}) {
+function SessionDialog({ session, onClose, onSave }) {
   const [semester, setSemester] = useState(session?.semester || 1),
     [name, setName] = useState(session?.name || "Semester 1 · Board exams"),
-    [curriculumVersion, setCurriculumVersion] = useState<CurriculumVersion>(
+    [curriculumVersion, setCurriculumVersion] = useState(
       session?.curriculumVersion || "2025",
     ),
     [examTime, setExamTime] = useState(
@@ -3175,10 +3384,14 @@ function SessionDialog({
           <select
             aria-label="Syllabus version"
             value={curriculumVersion}
-            onChange={(e) => setCurriculumVersion(e.target.value as CurriculumVersion)}
+            onChange={(e) => setCurriculumVersion(e.target.value)}
           >
-            <option value="2025">✨ New 2025 Syllabus (TU FoHSS 2082 BS+ / 2024–2025 batch)</option>
-            <option value="2018">📚 Legacy 2018 Syllabus (TU FoHSS 2074–2081 BS)</option>
+            <option value="2025">
+              ✨ New 2025 Syllabus (TU FoHSS 2082 BS+ / 2024–2025 batch)
+            </option>
+            <option value="2018">
+              📚 Legacy 2018 Syllabus (TU FoHSS 2074–2081 BS)
+            </option>
           </select>
         </label>
         <label className="form-label">
@@ -3215,56 +3428,37 @@ function SessionDialog({
     </Dialog>
   );
 }
-
-function RoutineDialog({
-  session,
-  state,
-  onClose,
-  onSave,
-  onLoadStandard,
-}: {
-  session: ExamSession;
-  state: PlannerState;
-  onClose: () => void;
-  onSave: (
-    dates: Record<string, string>,
-    examTime: string,
-    extraSubjects?: Subject[],
-  ) => void;
-  onLoadStandard: (semester: number, version?: CurriculumVersion) => void;
-}) {
-  const [curriculumVersion, setCurriculumVersion] = useState<CurriculumVersion>(
+function RoutineDialog({ session, state, onClose, onSave, onLoadStandard }) {
+  const [curriculumVersion, setCurriculumVersion] = useState(
     session.curriculumVersion || "2025",
   );
   const [examTime, setExamTime] = useState(
     session.examTime === "Time not announced" ? "" : session.examTime,
   );
-  const [dates, setDates] = useState<Record<string, string>>({
+  const [dates, setDates] = useState({
     ...state.dates,
   });
   const firstFoundDate = state.subjects.find((s) => state.dates[s.id])
-    ? state.dates[state.subjects.find((s) => state.dates[s.id])!.id]
+    ? state.dates[state.subjects.find((s) => state.dates[s.id]).id]
     : "";
   const [startDate, setStartDate] = useState(firstFoundDate);
   const [gapDays, setGapDays] = useState(2);
-  const [extraSubjects, setExtraSubjects] = useState<Subject[]>([]);
+  const [extraSubjects, setExtraSubjects] = useState([]);
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customCode, setCustomCode] = useState("");
   const [customShort, setCustomShort] = useState("");
   const [customDate, setCustomDate] = useState("");
-
   const allSubjects = [...state.subjects, ...extraSubjects];
-  const standardList = (curriculumVersion === "2025" ? BCA_CURRICULUM_2025 : BCA_CURRICULUM_2018).filter(
-    (b) => b.semester === session.semester,
-  );
+  const standardList = (
+    curriculumVersion === "2025" ? BCA_CURRICULUM_2025 : BCA_CURRICULUM_2018
+  ).filter((b) => b.semester === session.semester);
   const existingCodes = new Set(
     allSubjects.map((s) => s.code.trim().toUpperCase().replace(/\s+/g, "")),
   );
   const missingCount = standardList.filter(
     (b) => !existingCodes.has(b.code.trim().toUpperCase().replace(/\s+/g, "")),
   ).length;
-
   const handleAutoSchedule = () => {
     if (!startDate) return;
     const nextDates = { ...dates };
@@ -3276,12 +3470,11 @@ function RoutineDialog({
     }
     setDates(nextDates);
   };
-
-  const handleAddCustom = (e: React.FormEvent) => {
+  const handleAddCustom = (e) => {
     e.preventDefault();
     if (!customName.trim() || !customCode.trim()) return;
     const id = `custom-${newId()}`;
-    const newSub: Subject = {
+    const newSub = {
       id,
       name: customName.trim(),
       code: customCode.trim().toUpperCase(),
@@ -3302,7 +3495,6 @@ function RoutineDialog({
     setCustomDate("");
     setShowAddCustom(false);
   };
-
   return (
     <Dialog
       title={`Exam Routine · Semester ${session.semester}`}
@@ -3323,9 +3515,14 @@ function RoutineDialog({
           />
         </label>
 
-        <div className="bca-syllabus-selector-panel" style={{ marginTop: 8, marginBottom: 14 }}>
+        <div
+          className="bca-syllabus-selector-panel"
+          style={{ marginTop: 8, marginBottom: 14 }}
+        >
           <div className="bca-syllabus-header">
-            <span className="bca-syllabus-label">Semester {session.semester} Syllabus Structure:</span>
+            <span className="bca-syllabus-label">
+              Semester {session.semester} Syllabus Structure:
+            </span>
             <div className="bca-version-pills">
               <button
                 type="button"
@@ -3344,9 +3541,22 @@ function RoutineDialog({
             </div>
           </div>
           {missingCount > 0 ? (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
-              <span style={{ fontSize: "12px", color: "var(--muted, #6B625B)" }}>
-                {missingCount} standard {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"} subject(s) not yet loaded in this session.
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                marginTop: 6,
+              }}
+            >
+              <span
+                style={{ fontSize: "12px", color: "var(--muted, #6B625B)" }}
+              >
+                {missingCount} standard{" "}
+                {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"}{" "}
+                subject(s) not yet loaded in this session.
               </span>
               <button
                 type="button"
@@ -3357,12 +3567,20 @@ function RoutineDialog({
                 }}
               >
                 <Download size={14} />
-                Load {curriculumVersion === "2025" ? "New 2025" : "2018"} Subjects
+                Load {curriculumVersion === "2025" ? "New 2025" : "2018"}{" "}
+                Subjects
               </button>
             </div>
           ) : (
-            <div style={{ fontSize: "12px", color: "var(--sage, #5C7A67)", marginTop: 4 }}>
-              ✓ All {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"} standard subjects are in this routine.
+            <div
+              style={{
+                fontSize: "12px",
+                color: "var(--sage, #5C7A67)",
+                marginTop: 4,
+              }}
+            >
+              ✓ All {curriculumVersion === "2025" ? "New 2025" : "Legacy 2018"}{" "}
+              standard subjects are in this routine.
             </div>
           )}
         </div>
@@ -3434,9 +3652,7 @@ function RoutineDialog({
                         />
                         <div>
                           <strong>{sub.name}</strong>
-                          <small style={{ marginLeft: 4 }}>
-                            ({sub.short})
-                          </small>
+                          <small style={{ marginLeft: 4 }}>({sub.short})</small>
                         </div>
                       </div>
                     </td>
@@ -3481,7 +3697,10 @@ function RoutineDialog({
         </div>
 
         {showAddCustom ? (
-          <form onSubmit={handleAddCustom} className="panel routine-add-sub-box">
+          <form
+            onSubmit={handleAddCustom}
+            className="panel routine-add-sub-box"
+          >
             <h4>Add Custom / Elective / Back Paper</h4>
             <div className="routine-add-grid">
               <label>
@@ -3567,15 +3786,7 @@ function RoutineDialog({
     </Dialog>
   );
 }
-function TopicDialog({
-  subject,
-  onClose,
-  onSave,
-}: {
-  subject: Subject;
-  onClose: () => void;
-  onSave: (unit: string, title: string, high: boolean) => void;
-}) {
+function TopicDialog({ subject, onClose, onSave }) {
   const [unit, setUnit] = useState(subject.units[0]?.title || "Unit 1"),
     [title, setTitle] = useState(""),
     [high, setHigh] = useState(false);

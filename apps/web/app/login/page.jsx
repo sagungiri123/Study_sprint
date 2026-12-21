@@ -7,10 +7,8 @@ import {
   ArrowRight,
   ShieldCheck,
 } from "lucide-react";
-
 export const dynamic = "force-dynamic";
-
-const messages: Record<string, string> = {
+const messages = {
   invalid_state:
     "That sign-in request expired or could not be verified. Please try again.",
   access_denied:
@@ -20,14 +18,8 @@ const messages: Record<string, string> = {
   authentication_failed:
     "Sign-in could not be completed. Please try again or check the Google OAuth configuration.",
 };
-
-export default async function Login({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string }>;
-}) {
+export default async function Login({ searchParams }) {
   const { error } = await searchParams;
-
   return (
     <main className="login-split-page">
       {/* Ambient dark wash over the study photo */}
@@ -49,7 +41,8 @@ export default async function Login({
         <div className="login-hero-caption">
           <span className="hero-tagline">Small steps. Stronger answers.</span>
           <p>
-            A calm, distraction-free space for your semesters, routines, and past papers.
+            A calm, distraction-free space for your semesters, routines, and
+            past papers.
           </p>
         </div>
       </section>
@@ -66,9 +59,13 @@ export default async function Login({
           </div>
 
           <div className="glass-text-header">
-            <h1>A clear plan.<br />A calmer exam season.</h1>
+            <h1>
+              A clear plan.
+              <br />A calmer exam season.
+            </h1>
             <p>
-              Bring your syllabus, daily study blocks, and past exam questions into one clear focus.
+              Bring your syllabus, daily study blocks, and past exam questions
+              into one clear focus.
             </p>
           </div>
 

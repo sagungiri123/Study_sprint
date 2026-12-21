@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import React from "react";
 import { JSDOM } from "jsdom";
 import {
   freshWorkspace,
   allTopics,
-  type WorkspaceState,
+  unitReadinessSummary,
 } from "@studysprint/shared/planner";
-import type { BoardPaper } from "@studysprint/shared/papers";
-
 // Component interaction tests use a local DOM, with no browser or provider network.
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost:3000",
@@ -27,7 +26,7 @@ for (const key of [
 ])
   Object.defineProperty(globalThis, key, {
     configurable: true,
-    value: (dom.window as any)[key],
+    value: dom.window[key],
   });
 Object.defineProperty(globalThis, "getComputedStyle", {
   value: dom.window.getComputedStyle.bind(dom.window),
@@ -63,17 +62,16 @@ const { render, screen, within, waitFor, fireEvent, cleanup } =
 const { default: userEvent } = await import("@testing-library/user-event");
 const { default: Planner } = await import("../app/planner");
 const { default: Analytics } = await import("../app/analytics");
-
-let saved: WorkspaceState | null = null,
+let saved = null,
   revision = 0;
-const papers: BoardPaper[] = [];
-const reply = (data: unknown, status = 200) =>
+const papers = [];
+const reply = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
     headers: { "content-type": "application/json" },
   });
 const user = userEvent.setup({ document: dom.window.document });
-const navigate = async (name: string) =>
+const navigate = async (name) =>
   user.click(
     within(
       screen.getByRole("navigation", { name: "Main navigation" }),
@@ -83,53 +81,48 @@ const savedStatus = () =>
   waitFor(() => assert.ok(screen.getByText("All changes saved")), {
     timeout: 4000,
   });
-
 test("Next.js planner component interactions", async (t) => {
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: any, options?: RequestInit) => {
-      const url = String(input);
-      if (url === "/api/auth/logout") throw Error("Test network outage");
-      if (url === "/api/planner" && options?.method === "PUT") {
-        const body = JSON.parse(String(options.body));
-        assert.equal(body.revision, revision);
-        saved = structuredClone(body.state);
-        revision++;
-        return reply({ revision });
-      }
-      if (url === "/api/planner") return reply({ state: saved, revision });
-      if (url.startsWith("/api/papers?")) {
-        const query = new URL(url, "http://localhost:3000").searchParams;
-        return reply({
-          papers: papers.filter(
-            (p) => p.semester === Number(query.get("semester")),
-          ),
-          hasMore: false,
-        });
-      }
-      if (url === "/api/papers" && options?.method === "POST") {
-        const form = options.body as FormData;
-        const file = form.get("file") as File;
-        papers.push({
-          id: String(form.get("uploadId")),
-          semester: Number(form.get("semester")),
-          title: String(form.get("title")),
-          subjectName: String(form.get("subjectName")),
-          courseCode: String(form.get("courseCode")),
-          examYear: String(form.get("examYear")),
-          paperType: "Regular",
-          filename: file.name,
-          contentType: file.type,
-          size: file.size,
-          createdAt: new Date().toISOString(),
-          trashedAt: null,
-        });
-        return reply({ paper: papers.at(-1) }, 201);
-      }
-      throw Error("Unexpected component test request: " + url);
-    },
-  );
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = String(input);
+    if (url === "/api/auth/logout") throw Error("Test network outage");
+    if (url === "/api/planner" && options?.method === "PUT") {
+      const body = JSON.parse(String(options.body));
+      assert.equal(body.revision, revision);
+      saved = structuredClone(body.state);
+      revision++;
+      return reply({ revision });
+    }
+    if (url === "/api/planner") return reply({ state: saved, revision });
+    if (url.startsWith("/api/papers?")) {
+      const query = new URL(url, "http://localhost:3000").searchParams;
+      return reply({
+        papers: papers.filter(
+          (p) => p.semester === Number(query.get("semester")),
+        ),
+        hasMore: false,
+      });
+    }
+    if (url === "/api/papers" && options?.method === "POST") {
+      const form = options.body;
+      const file = form.get("file");
+      papers.push({
+        id: String(form.get("uploadId")),
+        semester: Number(form.get("semester")),
+        title: String(form.get("title")),
+        subjectName: String(form.get("subjectName")),
+        courseCode: String(form.get("courseCode")),
+        examYear: String(form.get("examYear")),
+        paperType: "Regular",
+        filename: file.name,
+        contentType: file.type,
+        size: file.size,
+        createdAt: new Date().toISOString(),
+        trashedAt: null,
+      });
+      return reply({ paper: papers.at(-1) }, 201);
+    }
+    throw Error("Unexpected component test request: " + url);
+  });
   let view = render(
     <Planner userKey="component-owner" userName="Sagun Test" />,
   );
@@ -140,7 +133,7 @@ test("Next.js planner component interactions", async (t) => {
       async () => {
         await user.click(screen.getByRole("button", { name: "Plan my day" }));
         await savedStatus();
-        const sem4 = saved!.sessions.find((s) => s.semester === 4)!;
+        const sem4 = saved.sessions.find((s) => s.semester === 4);
         const day = Object.values(sem4.state.days)[0];
         assert.ok(day.length > 0);
         assert.equal(
@@ -153,7 +146,7 @@ test("Next.js planner component interactions", async (t) => {
         await savedStatus();
         assert.equal(
           Object.values(
-            saved!.sessions.find((s) => s.semester === 4)!.state.days,
+            saved.sessions.find((s) => s.semester === 4).state.days,
           )[0][0].done,
           true,
         );
@@ -165,7 +158,7 @@ test("Next.js planner component interactions", async (t) => {
       await savedStatus();
       assert.ok(
         Object.values(
-          saved!.sessions.find((s) => s.semester === 4)!.state.topics,
+          saved.sessions.find((s) => s.semester === 4).state.topics,
         ).includes(2),
       );
       view.unmount();
@@ -175,8 +168,7 @@ test("Next.js planner component interactions", async (t) => {
       await savedStatus();
       await navigate("Syllabus tracker");
       assert.equal(
-        (screen.getAllByLabelText(/^Mark .+ ready$/)[0] as HTMLInputElement)
-          .checked,
+        screen.getAllByLabelText(/^Mark .+ ready$/)[0].checked,
         true,
       );
     });
@@ -205,7 +197,7 @@ test("Next.js planner component interactions", async (t) => {
         );
         await user.click(screen.getByRole("button", { name: "Save subject" }));
         await savedStatus();
-        const future = saved!.sessions.find((s) => s.semester === 5)!;
+        const future = saved.sessions.find((s) => s.semester === 5);
         assert.equal(future.state.subjects.length, 1);
         assert.equal(future.state.subjects[0].units[0].topics.length, 2);
         assert.equal(
@@ -213,7 +205,7 @@ test("Next.js planner component interactions", async (t) => {
           "2027-06-10",
         );
         assert.equal(
-          saved!.sessions.find((s) => s.semester === 4)!.state.subjects.length,
+          saved.sessions.find((s) => s.semester === 4).state.subjects.length,
           5,
         );
       },
@@ -247,7 +239,7 @@ test("Next.js planner component interactions", async (t) => {
       "cloud saves work when browser storage is unavailable",
       async (s) => {
         const storage = Object.getPrototypeOf(dom.window.localStorage);
-        for (const method of ["getItem", "setItem", "removeItem"] as const)
+        for (const method of ["getItem", "setItem", "removeItem"])
           s.mock.method(storage, method, () => {
             throw new dom.window.DOMException(
               "Storage is disabled",
@@ -264,7 +256,7 @@ test("Next.js planner component interactions", async (t) => {
         await user.click(screen.getAllByLabelText(/^Mark .+ ready$/)[0]);
         await savedStatus();
         assert.ok(revision > previousRevision);
-        const future = saved!.sessions.find((s) => s.semester === 5)!;
+        const future = saved.sessions.find((s) => s.semester === 5);
         assert.ok(Object.values(future.state.topics).includes(2));
         assert.equal(screen.queryByRole("alert"), null);
       },
@@ -284,43 +276,43 @@ test("Next.js planner component interactions", async (t) => {
           "Click to modify or reset your subject targets",
         );
         await user.click(targetStat);
-
         // Verify TargetDialog opened
-        assert.ok(await screen.findByRole("heading", { name: "Subject Target Scores" }));
-
+        assert.ok(
+          await screen.findByRole("heading", { name: "Subject Target Scores" }),
+        );
         // Modify target for Operating System
-        const osInput = screen.getByLabelText(/Target score for Operating System/);
+        const osInput = screen.getByLabelText(
+          /Target score for Operating System/,
+        );
         await user.clear(osInput);
         await user.type(osInput, "52");
-
         // Save targets
         await user.click(screen.getByRole("button", { name: "Save targets" }));
         await savedStatus();
-
         // Verify updated in saved state
-        const sem4 = saved!.sessions.find((s) => s.semester === 4)!;
+        const sem4 = saved.sessions.find((s) => s.semester === 4);
         assert.equal(sem4.state.targets?.os, 52);
-
         // Open TargetDialog again and reset all
         await user.click(
           screen.getByTitle("Click to modify or reset your subject targets"),
         );
-        assert.ok(await screen.findByRole("heading", { name: "Subject Target Scores" }));
-        await user.click(screen.getByRole("button", { name: /Reset all to 45/ }));
+        assert.ok(
+          await screen.findByRole("heading", { name: "Subject Target Scores" }),
+        );
+        await user.click(
+          screen.getByRole("button", { name: /Reset all to 45/ }),
+        );
         await user.click(screen.getByRole("button", { name: "Save targets" }));
         await savedStatus();
-
         // Verify targets are reset in saved state
-        const sem4Reset = saved!.sessions.find((s) => s.semester === 4)!;
+        const sem4Reset = saved.sessions.find((s) => s.semester === 4);
         assert.deepEqual(sem4Reset.state.targets, {});
       },
     );
     await t.test(
       "a sign-out network failure gives retry feedback",
       async () => {
-        await user.click(
-        screen.getByRole("button", { name: /^Sign out$/ }),
-        );
+        await user.click(screen.getByRole("button", { name: /^Sign out$/ }));
         assert.ok(
           await screen.findByText(
             "Sign-out could not be completed. Please retry.",
@@ -333,9 +325,9 @@ test("Next.js planner component interactions", async (t) => {
       "Progress & Analytics displays every finished subject and overall progress after all exams complete",
       async () => {
         const ws = freshWorkspace();
-        const sem4 = ws.sessions.find((s) => s.semester === 4)!;
-        const os = sem4.state.subjects.find((s) => s.id === "os")!;
-        const sl = sem4.state.subjects.find((s) => s.id === "sl")!;
+        const sem4 = ws.sessions.find((s) => s.semester === 4);
+        const os = sem4.state.subjects.find((s) => s.id === "os");
+        const sl = sem4.state.subjects.find((s) => s.id === "sl");
         for (const topic of allTopics(os)) {
           sem4.state.topics[topic.id] = 2;
         }
@@ -352,7 +344,6 @@ test("Next.js planner component interactions", async (t) => {
             done: true,
           },
         ];
-
         view.unmount();
         // Mid-exam period: OS, NM, SE dates (< 2026-12-05) finished; SL (2026-12-07) and DB (2026-12-09) upcoming.
         view = render(
@@ -363,21 +354,35 @@ test("Next.js planner component interactions", async (t) => {
             onNavigateToDay={() => {}}
           />,
         );
-
         assert.ok(screen.getByText("Subject & Exam Progress"));
-        assert.ok(screen.getByRole("progressbar", { name: "Operating System syllabus progress" }));
-        assert.ok(screen.getByRole("progressbar", { name: "Numerical Methods syllabus progress" }));
-        assert.ok(screen.getByRole("progressbar", { name: "Scripting Language syllabus progress" }));
+        assert.ok(
+          screen.getByRole("progressbar", {
+            name: "Operating System syllabus progress",
+          }),
+        );
+        assert.ok(
+          screen.getByRole("progressbar", {
+            name: "Numerical Methods syllabus progress",
+          }),
+        );
+        assert.ok(
+          screen.getByRole("progressbar", {
+            name: "Scripting Language syllabus progress",
+          }),
+        );
         assert.ok(screen.getByText("Syllabus Finished"));
         assert.equal(screen.getAllByText("Exam Finished").length, 3);
         assert.equal(
-          screen.queryByRole("progressbar", { name: "Overall syllabus progress" }),
+          screen.queryByRole("progressbar", {
+            name: "Overall syllabus progress",
+          }),
           null,
         );
         assert.ok(
-          screen.getByText(/2 exams remaining — your overall progress summary will appear here/i),
+          screen.getByText(
+            /2 exams remaining — your overall progress summary will appear here/i,
+          ),
         );
-
         // After all exam dates have passed: overall progress bar & summary appear at the end.
         view.rerender(
           <Analytics
@@ -387,7 +392,6 @@ test("Next.js planner component interactions", async (t) => {
             onNavigateToDay={() => {}}
           />,
         );
-
         const overallBar = screen.getByRole("progressbar", {
           name: "Overall syllabus progress",
         });
@@ -395,6 +399,78 @@ test("Next.js planner component interactions", async (t) => {
         assert.ok(screen.getByText("All scheduled exams completed"));
         assert.ok(screen.getByText("1.5 hrs"));
         assert.ok(screen.getByText("5 / 5"));
+      },
+    );
+    await t.test(
+      "dashboard renders Unread/Revising/Ready unit cards and Recharts snapshot",
+      async () => {
+        const ws = freshWorkspace();
+        const sem4 = ws.sessions.find((s) => s.semester === 4);
+        const os = sem4.state.subjects.find((s) => s.id === "os");
+        // Mark all topics in Unit 0 ready (Ready unit), and one topic in Unit 1 revising (Revising unit).
+        for (const topic of os.units[0].topics) {
+          sem4.state.topics[topic.id] = 2;
+        }
+        sem4.state.topics[os.units[1].topics[0].id] = 1;
+        const expected = unitReadinessSummary(
+          sem4.state.subjects.filter((s) => sem4.state.selected.includes(s.id)),
+          sem4.state,
+        );
+        assert.equal(expected.ready, 1);
+        assert.equal(expected.revising, 1);
+        assert.ok(expected.unread > 0);
+        saved = ws;
+        view.unmount();
+        view = render(
+          <Planner userKey="component-owner" userName="Sagun Test" />,
+        );
+        await savedStatus();
+        // Verify the three unit readiness cards render with accurate counts.
+        const unitOverview = screen.getByRole("region", {
+          name: "Unit readiness overview",
+        });
+        assert.ok(
+          within(unitOverview).getByRole("button", {
+            name: new RegExp(
+              `^Ready: 1 unit, ${expected.topics.ready} topics?$`,
+            ),
+          }),
+        );
+        assert.ok(
+          within(unitOverview).getByRole("button", {
+            name: /^Revising: 1 unit, 1 topic$/,
+          }),
+        );
+        assert.ok(
+          within(unitOverview).getByRole("button", {
+            name: new RegExp(
+              `^Unread: ${expected.unread} units?, ${expected.topics.unread} topics?$`,
+            ),
+          }),
+        );
+        // Verify Recharts snapshot section appears on My study day.
+        const chartsRegion = screen.getByRole("region", {
+          name: "Study and readiness charts",
+        });
+        assert.ok(within(chartsRegion).getByText("Last 7 Days: Study Hours"));
+        assert.ok(within(chartsRegion).getByText("Readiness by Subject"));
+        // Clicking the Revising unit card navigates straight to Syllabus filtered to Revising.
+        await user.click(
+          within(unitOverview).getByRole("button", {
+            name: /^Revising: 1 unit, 1 topic$/,
+          }),
+        );
+        const filterSelect = await screen.findByLabelText("Filter by readiness");
+        assert.equal(filterSelect.value, "1");
+        assert.ok(screen.getByText(os.units[1].topics[0].title));
+        // Navigate back to My study day and jump to Full analytics from the snapshot card.
+        await navigate("My study day");
+        await user.click(
+          screen.getByRole("button", { name: /Full analytics/i }),
+        );
+        assert.ok(
+          await screen.findByRole("heading", { name: "Progress & Analytics" }),
+        );
       },
     );
   } finally {

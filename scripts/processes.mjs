@@ -130,7 +130,7 @@ export function webArguments(mode) {
     return index >= 0 ? args[index + 1] : undefined;
   };
   const port = value("--port") || process.env.WEB_PORT || "3000";
-  const host = value("--host") || value("--hostname") || "127.0.0.1";
+  const host = value("--host") || value("--hostname") || "localhost";
   return [
     path.join(root, "node_modules/next/dist/bin/next"),
     mode,

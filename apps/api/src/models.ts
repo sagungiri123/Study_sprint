@@ -47,7 +47,7 @@ const paperSchema = new Schema(
     examYear: { type: String, default: "", maxlength: 30 },
     paperType: {
       type: String,
-      enum: ["Regular", "Partial", "Other"],
+      enum: ["Regular", "Partial", "Other", "Syllabus"],
       required: true,
     },
     filename: { type: String, required: true, maxlength: 180 },
@@ -65,6 +65,8 @@ const paperSchema = new Schema(
     },
     createdAt: { type: Date, required: true },
     trashedAt: { type: Date, default: null },
+    extractedText: { type: String, default: "", maxlength: 40000 },
+    aiAnalysis: { type: Schema.Types.Mixed, default: null },
   },
   { versionKey: false },
 );

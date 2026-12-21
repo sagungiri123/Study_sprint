@@ -58,6 +58,16 @@ export type SuggestedPlanResult = {
   rationale: string;
   blocks: SuggestedBlock[];
 };
+export type ExtractedSyllabusUnit = {
+  title: string;
+  topics: Array<{ title: string; high: boolean }>;
+};
+export type ExtractedSyllabusResult = {
+  subjectName: string;
+  courseCode?: string;
+  units: ExtractedSyllabusUnit[];
+  summary: string;
+};
 export type PlannerSubjectSummary = {
   name: string;
   code: string;
@@ -69,18 +79,34 @@ export type PlannerSubjectSummary = {
   revisingTopics: number;
   unreadTopics: number;
   lowReadinessTopics: string[];
+  units?: Array<{
+    title: string;
+    readyCount: number;
+    totalCount: number;
+    topics: Array<{
+      title: string;
+      status: "Ready" | "Revising" | "Unread";
+      high: boolean;
+    }>;
+  }>;
+};
+export type PlannerPaperContext = {
+  id?: string;
+  semester?: number;
+  title: string;
+  subjectName: string;
+  courseCode: string;
+  examYear: string;
+  paperType: string;
+  contentType?: string;
+  extractedText?: string;
+  aiAnalysis?: PaperAnalysisResult | null;
 };
 export type PlannerContext = {
   activeSemester?: number;
   sessionName?: string;
   subjects?: PlannerSubjectSummary[];
-  recentPapers?: Array<{
-    title: string;
-    subjectName: string;
-    courseCode: string;
-    examYear: string;
-    paperType: string;
-  }>;
+  recentPapers?: PlannerPaperContext[];
   activeTab?: string;
 };
 export interface AiService {
@@ -103,9 +129,22 @@ export interface AiService {
       subjectName?: string;
       courseCode?: string;
       examYear?: string;
+      paperType?: string;
+      extractedText?: string;
     },
     signal?: AbortSignal,
   ): Promise<PaperAnalysisResult>;
+  extractSyllabus(
+    paperBuffer: Buffer,
+    contentType: string,
+    metadata: {
+      title: string;
+      subjectName?: string;
+      courseCode?: string;
+      extractedText?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<ExtractedSyllabusResult>;
   suggestPlan(
     context: PlannerContext,
     availableMinutes: number,
@@ -119,5 +158,6 @@ declare module "express-session" {
   interface SessionData {
     userId?: string;
     oauth?: OAuthFlow;
+    oauthFlows?: OAuthFlow[];
   }
 }

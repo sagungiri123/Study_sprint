@@ -32,7 +32,7 @@ import type {
   PlannerSubjectSummary,
   AiMessage,
 } from "./types.js";
-import { createAiService } from "./ai.js";
+import { createAiService, extractPdfText } from "./ai.js";
 import { HttpError, duplicate } from "./errors.js";
 type Dependencies = {
   config: Config;
@@ -125,32 +125,62 @@ export function createApp({
   const isAllowedEmail = (email: string) =>
     config.ALLOWED_GOOGLE_EMAILS.includes("*") ||
     config.ALLOWED_GOOGLE_EMAILS.includes(email.toLowerCase());
+  const OAUTH_FLOW_TTL_MS = 10 * 60 * 1000;
+  const webHost = new URL(config.WEB_ORIGIN).host;
   app.get("/api/auth/google", loginLimiter, async (req, res) => {
+    const forwardedHost = (req.get("x-forwarded-host") || "")
+      .split(",")[0]
+      .trim();
+    if (forwardedHost && forwardedHost !== webHost) {
+      return res.redirect(`${config.WEB_ORIGIN}/api/auth/google`);
+    }
+    const now = Date.now();
     const flow: OAuthFlow = {
       state: randomBytes(32).toString("base64url"),
       nonce: randomBytes(32).toString("base64url"),
       verifier: randomBytes(48).toString("base64url"),
-      createdAt: Date.now(),
+      createdAt: now,
     };
-    req.session.oauth = flow;
+    const existing = [
+      ...(req.session.oauthFlows || []),
+      ...(req.session.oauth ? [req.session.oauth] : []),
+    ].filter((f) => now - f.createdAt <= OAUTH_FLOW_TTL_MS && now >= f.createdAt);
+    req.session.oauthFlows = [...existing.slice(-4), flow];
+    delete req.session.oauth;
     await saveSession(req);
     res.redirect(google.authorizationUrl(flow));
   });
   app.get("/api/auth/google/callback", loginLimiter, async (req, res) => {
-    const flow = req.session.oauth;
-    delete req.session.oauth;
-    await saveSession(req);
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const code = typeof req.query.code === "string" ? req.query.code : "";
+    const now = Date.now();
+    const candidates = [
+      ...(req.session.oauthFlows || []),
+      ...(req.session.oauth ? [req.session.oauth] : []),
+    ];
+    const flowIndex = candidates.findIndex(
+      (f) =>
+        same(state, f.state) &&
+        now - f.createdAt <= OAUTH_FLOW_TTL_MS &&
+        now >= f.createdAt,
+    );
+    const flow = flowIndex >= 0 ? candidates[flowIndex] : undefined;
+    const remainingFlows = candidates.filter(
+      (f, idx) =>
+        idx !== flowIndex &&
+        now - f.createdAt <= OAUTH_FLOW_TTL_MS &&
+        now >= f.createdAt,
+    );
+    if (remainingFlows.length > 0) {
+      req.session.oauthFlows = remainingFlows;
+    } else {
+      delete req.session.oauthFlows;
+    }
+    delete req.session.oauth;
+    await saveSession(req);
     const redirectError = (error: string) =>
       res.redirect(`${config.WEB_ORIGIN}/login?error=${error}`);
-    if (
-      !flow ||
-      !same(state, flow.state) ||
-      Date.now() - flow.createdAt > 5 * 60 * 1000 ||
-      Date.now() < flow.createdAt
-    )
-      return redirectError("invalid_state");
+    if (!flow) return redirectError("invalid_state");
     if (req.query.error) return redirectError("access_denied");
     if (!code) return redirectError("authentication_failed");
     try {
@@ -384,6 +414,10 @@ export function createApp({
       } catch (e) {
         throw new HttpError(415, (e as Error).message);
       }
+      const extractedText =
+        detected.contentType === "application/pdf"
+          ? await extractPdfText(req.file.buffer)
+          : "";
       const asset = await storage.save(
         req.file.buffer,
         detected.extension,
@@ -402,6 +436,8 @@ export function createApp({
           cloudinary: asset,
           createdAt: new Date(),
           trashedAt: null,
+          extractedText,
+          aiAnalysis: null,
         });
       } catch (error) {
         try {
@@ -484,6 +520,26 @@ export function createApp({
     legacyHeaders: false,
     message: { error: "Too many AI requests. Please slow down." },
   });
+  const readStorageBuffer = async (asset: CloudAsset): Promise<Buffer> => {
+    const file = await storage.open(asset);
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.stream) {
+      chunks.push(Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  };
+  const mapPaperContext = (p: any) => ({
+    id: String(p._id),
+    semester: p.semester,
+    title: p.title,
+    subjectName: p.subjectName || "",
+    courseCode: p.courseCode || "",
+    examYear: p.examYear || "",
+    paperType: p.paperType || "Regular",
+    contentType: p.contentType,
+    extractedText: p.extractedText || "",
+    aiAnalysis: p.aiAnalysis || null,
+  });
   const extractPlannerContext = (
     state: any,
     activeTab?: string,
@@ -492,20 +548,20 @@ export function createApp({
     if (!state) {
       return {
         activeTab,
-        recentPapers: papers.map((p) => ({
-          title: p.title,
-          subjectName: p.subjectName || "",
-          courseCode: p.courseCode || "",
-          examYear: p.examYear || "",
-          paperType: p.paperType || "Board Exam",
-        })),
+        recentPapers: papers.map(mapPaperContext),
       };
     }
+    const activeSess =
+      state.sessions?.find((s: any) => s.id === state.activeSessionId) ||
+      state.sessions?.[0];
+    const sessionState = activeSess?.state || state;
+    const activeSemester = activeSess?.semester ?? state.activeSemester;
+    const sessionName = activeSess?.name ?? state.sessions?.[activeSemester]?.name;
     const today = new Date().toISOString().slice(0, 10);
     const subjectSummaries: PlannerSubjectSummary[] = (
-      state.subjects || []
+      sessionState.subjects || []
     ).map((sub: any) => {
-      const examDate = state.dates?.[sub.id] || sub.date;
+      const examDate = sessionState.dates?.[sub.id] || sub.date;
       let daysRemaining: number | null = null;
       if (examDate) {
         const diffMs =
@@ -516,47 +572,140 @@ export function createApp({
       let revisingTopics = 0;
       let unreadTopics = 0;
       const lowReadinessTopics: string[] = [];
-      const allTopics = (sub.units || []).flatMap(
-        (u: any) => u.topics || [],
-      );
-      for (const t of allTopics) {
-        const status = state.topics?.[t.id] ?? 0;
-        if (status === 2) {
-          readyTopics++;
-        } else if (status === 1) {
-          revisingTopics++;
-          lowReadinessTopics.push(`${t.title} [Revising]`);
-        } else {
-          unreadTopics++;
-          lowReadinessTopics.push(`${t.title} [Unread]`);
-        }
-      }
+      const units = (sub.units || []).map((u: any) => {
+        const unitTopics = (u.topics || []).map((t: any) => {
+          const rawStatus = sessionState.topics?.[t.id] ?? 0;
+          const status: "Ready" | "Revising" | "Unread" =
+            rawStatus === 2
+              ? "Ready"
+              : rawStatus === 1
+                ? "Revising"
+                : "Unread";
+          if (rawStatus === 2) {
+            readyTopics++;
+          } else if (rawStatus === 1) {
+            revisingTopics++;
+            lowReadinessTopics.push(`${t.title} [Revising]`);
+          } else {
+            unreadTopics++;
+            lowReadinessTopics.push(`${t.title} [Unread]`);
+          }
+          return {
+            title: String(t.title || ""),
+            status,
+            high: Boolean(t.high),
+          };
+        });
+        return {
+          title: String(u.title || ""),
+          readyCount: unitTopics.filter((t: any) => t.status === "Ready").length,
+          totalCount: unitTopics.length,
+          topics: unitTopics,
+        };
+      });
       return {
         name: sub.name,
         code: sub.code,
         short: sub.short,
         examDate,
         daysRemaining,
-        totalTopics: allTopics.length,
+        totalTopics: readyTopics + revisingTopics + unreadTopics,
         readyTopics,
         revisingTopics,
         unreadTopics,
         lowReadinessTopics,
+        units,
       };
     });
     return {
-      activeSemester: state.activeSemester,
-      sessionName: state.sessions?.[state.activeSemester]?.name,
+      activeSemester,
+      sessionName,
       subjects: subjectSummaries,
-      recentPapers: papers.map((p) => ({
-        title: p.title,
-        subjectName: p.subjectName || "",
-        courseCode: p.courseCode || "",
-        examYear: p.examYear || "",
-        paperType: p.paperType || "Board Exam",
-      })),
+      recentPapers: papers.map(mapPaperContext),
       activeTab,
     };
+  };
+  const shouldHydratePapers = (messageText: string): boolean =>
+    /\b(paper|papers|past|question|questions|syllabus|syllabi|summar|analy|extract|repeat|important|high.?yield|pdf|scan|upload|review)\b/i.test(
+      messageText,
+    );
+  const hydratePapersForChat = async (
+    userId: string,
+    papers: any[],
+    latestMessage: string,
+    activeSemester: number | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (!papers.length || !shouldHydratePapers(latestMessage)) return papers;
+    const queryLower = latestMessage.toLowerCase();
+    const sorted = [...papers].sort((a, b) => {
+      const aMatch =
+        (a.subjectName && queryLower.includes(a.subjectName.toLowerCase())) ||
+        (a.courseCode && queryLower.includes(a.courseCode.toLowerCase())) ||
+        (a.title && queryLower.includes(a.title.toLowerCase())) ||
+        (a.examYear && queryLower.includes(a.examYear.toLowerCase()))
+          ? 2
+          : a.semester === activeSemester
+            ? 1
+            : 0;
+      const bMatch =
+        (b.subjectName && queryLower.includes(b.subjectName.toLowerCase())) ||
+        (b.courseCode && queryLower.includes(b.courseCode.toLowerCase())) ||
+        (b.title && queryLower.includes(b.title.toLowerCase())) ||
+        (b.examYear && queryLower.includes(b.examYear.toLowerCase()))
+          ? 2
+          : b.semester === activeSemester
+            ? 1
+            : 0;
+      return bMatch - aMatch;
+    });
+
+    let hydratedCount = 0;
+    for (const paper of sorted) {
+      if (signal.aborted || hydratedCount >= 4) break;
+      const isImage =
+        typeof paper.contentType === "string" &&
+        paper.contentType.startsWith("image/");
+      const needsPdfText =
+        paper.contentType === "application/pdf" && !paper.extractedText;
+      const needsImageAnalysis = isImage && !paper.aiAnalysis;
+      if (!needsPdfText && !needsImageAnalysis) continue;
+      // Avoid burning extra LLM output tokens on images more than once per chat turn
+      if (needsImageAnalysis && hydratedCount >= 1) continue;
+      hydratedCount++;
+      try {
+        const buffer = await readStorageBuffer(paper.cloudinary as CloudAsset);
+        let extractedText = paper.extractedText || "";
+        if (needsPdfText) {
+          extractedText = await extractPdfText(buffer);
+        }
+        let aiAnalysis = paper.aiAnalysis || null;
+        if (needsImageAnalysis) {
+          aiAnalysis = await ai.analyzePaper(
+            buffer,
+            paper.contentType,
+            {
+              title: paper.title,
+              subjectName: paper.subjectName,
+              courseCode: paper.courseCode,
+              examYear: paper.examYear,
+              paperType: paper.paperType,
+              extractedText,
+            },
+            signal,
+          );
+        }
+        paper.extractedText = extractedText;
+        paper.aiAnalysis = aiAnalysis;
+        await models.Paper.findOneAndUpdate(
+          { _id: paper._id, userId },
+          { $set: { extractedText, aiAnalysis } },
+        );
+      } catch {
+        // Keep chat flowing even if one stored file cannot be fetched/analyzed
+      }
+    }
+    return sorted;
   };
   app.get("/api/ai/status", (_req, res) => {
     res.json({
@@ -579,20 +728,13 @@ export function createApp({
       models.Planner.findOne({ userId: res.locals.user.id }).lean(),
       models.Paper.find({ userId: res.locals.user.id, trashedAt: null })
         .sort({ createdAt: -1 })
-        .limit(10)
+        .limit(15)
         .lean(),
     ]);
     const state = plannerRow ? decodeWorkspace(plannerRow.state) : null;
-    const plannerContext = extractPlannerContext(
-      state,
-      parsed.data.context?.activeTab,
-      papers,
-    );
-    const systemPrompt = ai.buildSystemPrompt(plannerContext);
-    const messagesToSend: AiMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...parsed.data.messages,
-    ];
+    const activeSess =
+      state?.sessions?.find((s) => s.id === state.activeSessionId) ||
+      state?.sessions?.[0];
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
@@ -602,6 +744,27 @@ export function createApp({
     const abortController = new AbortController();
     req.on("close", () => abortController.abort());
     try {
+      const latestUserMessage =
+        [...parsed.data.messages]
+          .reverse()
+          .find((m) => m.role === "user")?.content || "";
+      const hydratedPapers = await hydratePapersForChat(
+        res.locals.user.id,
+        papers,
+        latestUserMessage,
+        activeSess?.semester,
+        abortController.signal,
+      );
+      const plannerContext = extractPlannerContext(
+        state,
+        parsed.data.context?.activeTab,
+        hydratedPapers,
+      );
+      const systemPrompt = ai.buildSystemPrompt(plannerContext);
+      const messagesToSend: AiMessage[] = [
+        { role: "system", content: systemPrompt },
+        ...parsed.data.messages,
+      ];
       await ai.streamChat(
         messagesToSend,
         (chunk) => {
@@ -646,12 +809,12 @@ export function createApp({
     }).lean();
     if (!row) throw new HttpError(404, "Paper not found.");
 
-    const file = await storage.open(row.cloudinary as CloudAsset);
-    const chunks: Buffer[] = [];
-    for await (const chunk of file.stream) {
-      chunks.push(Buffer.from(chunk));
-    }
-    const buffer = Buffer.concat(chunks);
+    const buffer = await readStorageBuffer(row.cloudinary as CloudAsset);
+    const extractedText =
+      row.extractedText ||
+      (row.contentType === "application/pdf"
+        ? await extractPdfText(buffer)
+        : "");
 
     const abortController = new AbortController();
     req.on("close", () => abortController.abort());
@@ -664,12 +827,70 @@ export function createApp({
         subjectName: row.subjectName,
         courseCode: row.courseCode,
         examYear: row.examYear,
+        paperType: row.paperType,
+        extractedText,
       },
       abortController.signal,
     );
 
+    await models.Paper.findOneAndUpdate(
+      { _id: id.data, userId: res.locals.user.id },
+      { $set: { extractedText, aiAnalysis: analysis } },
+    );
+
     res.json({ analysis });
   });
+  app.post(
+    "/api/ai/papers/:id/extract-syllabus",
+    aiChatLimiter,
+    async (req, res) => {
+      const id = idSchema.safeParse(req.params.id);
+      if (!id.success) throw new HttpError(404, "Paper not found.");
+      if (!ai.isConfigured()) {
+        throw new HttpError(
+          503,
+          "Study Sprint AI Copilot is not configured. Add your free GROQ_API_KEY in apps/api/.env or switch AI_PROVIDER=ollama.",
+        );
+      }
+      const row = await models.Paper.findOne({
+        _id: id.data,
+        userId: res.locals.user.id,
+        trashedAt: null,
+      }).lean();
+      if (!row) throw new HttpError(404, "Paper not found.");
+
+      const buffer = await readStorageBuffer(row.cloudinary as CloudAsset);
+      const extractedText =
+        row.extractedText ||
+        (row.contentType === "application/pdf"
+          ? await extractPdfText(buffer)
+          : "");
+
+      const abortController = new AbortController();
+      req.on("close", () => abortController.abort());
+
+      const syllabus = await ai.extractSyllabus(
+        buffer,
+        row.contentType,
+        {
+          title: row.title,
+          subjectName: row.subjectName,
+          courseCode: row.courseCode,
+          extractedText,
+        },
+        abortController.signal,
+      );
+
+      if (extractedText && !row.extractedText) {
+        await models.Paper.findOneAndUpdate(
+          { _id: id.data, userId: res.locals.user.id },
+          { $set: { extractedText } },
+        );
+      }
+
+      res.json({ syllabus });
+    },
+  );
   app.post("/api/ai/suggest-plan", aiChatLimiter, async (req, res) => {
     const parsed = suggestPlanSchema.safeParse(req.body);
     if (!parsed.success) {

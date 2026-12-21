@@ -27,34 +27,25 @@ import {
   PAPER_ACCEPT,
   fileSize,
   uploadId,
-  type BoardPaper,
-  type PaperMetadata,
 } from "../lib/papers";
-import { type WorkspaceState } from "../lib/planner";
-
-type Props = {
-  workspace: WorkspaceState;
-  initialSubject: string;
-  onBusy: (busy: boolean) => void;
-  onAnalyzePaper?: (paper: BoardPaper) => void;
-};
 const semesters = Array.from({ length: 8 }, (_, i) => i + 1);
-const fileUrl = (id: string, download = false) =>
+const fileUrl = (id, download = false) =>
   `/api/papers/${id}/file${download ? "?download=1" : ""}`;
 export default function PastPapers({
   workspace,
   initialSubject,
   onBusy,
   onAnalyzePaper,
-}: Props) {
+  onExtractSyllabus,
+}) {
   const initial = workspace.sessions.find(
     (x) => x.id === workspace.activeSessionId,
-  )!.semester;
+  ).semester;
   const [semester, setSemester] = useState(initial),
     [search, setSearch] = useState(initialSubject),
     [query, setQuery] = useState(initialSubject),
     [trash, setTrash] = useState(false),
-    [papers, setPapers] = useState<BoardPaper[]>([]),
+    [papers, setPapers] = useState([]),
     [hasMore, setHasMore] = useState(false),
     [page, setPage] = useState(0),
     [loading, setLoading] = useState(true),
@@ -63,7 +54,7 @@ export default function PastPapers({
     [notice, setNotice] = useState(""),
     [refresh, setRefresh] = useState(0),
     [upload, setUpload] = useState(false),
-    [editing, setEditing] = useState<BoardPaper | null>(null),
+    [editing, setEditing] = useState(null),
     [working, setWorking] = useState(""),
     [uploading, setUploading] = useState(false);
   const generation = useRef(0);
@@ -84,11 +75,7 @@ export default function PastPapers({
       { cache: "no-store", signal: controller.signal },
     )
       .then(async (r) => {
-        const data = (await r.json()) as {
-          papers: BoardPaper[];
-          hasMore: boolean;
-          error?: string;
-        };
+        const data = await r.json();
         if (!r.ok)
           throw Error(data.error || "Past papers could not be loaded.");
         if (gen === generation.current) {
@@ -120,11 +107,7 @@ export default function PastPapers({
         `/api/papers?${new URLSearchParams({ semester: String(semester), q: query, trash: trash ? "1" : "0", page: String(page + 1) })}`,
         { cache: "no-store" },
       );
-      const d = (await r.json()) as {
-        papers: BoardPaper[];
-        hasMore: boolean;
-        error?: string;
-      };
+      const d = await r.json();
       if (!r.ok) throw Error(d.error || "More papers could not be loaded.");
       if (gen === generation.current) {
         setPapers((p) => {
@@ -135,16 +118,12 @@ export default function PastPapers({
         setPage((p) => p + 1);
       }
     } catch (e) {
-      if (gen === generation.current) setError((e as Error).message);
+      if (gen === generation.current) setError(e.message);
     } finally {
       setMore(false);
     }
   }
-  async function change(
-    paper: BoardPaper,
-    action: "trash" | "restore" | "edit",
-    metadata?: PaperMetadata,
-  ) {
+  async function change(paper, action, metadata) {
     setWorking(paper.id);
     setError("");
     try {
@@ -153,7 +132,7 @@ export default function PastPapers({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, ...(metadata ? { metadata } : {}) }),
       });
-      const d = (await r.json()) as { error?: string };
+      const d = await r.json();
       if (!r.ok) throw Error(d.error || "This paper could not be updated.");
       setRefresh((x) => x + 1);
       setNotice(
@@ -166,13 +145,13 @@ export default function PastPapers({
       setEditing(null);
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      setError(e.message);
       return false;
     } finally {
       setWorking("");
     }
   }
-  function busy(value: boolean) {
+  function busy(value) {
     setUploading(value);
     onBusy(value);
   }
@@ -348,6 +327,18 @@ export default function PastPapers({
                         <Sparkles size={14} />
                         Analyze
                       </button>
+                      {p.paperType === "Syllabus" && (
+                        <button
+                          type="button"
+                          className="button outline paper-ai-btn"
+                          onClick={() => onExtractSyllabus?.(p)}
+                          aria-label={`Extract syllabus from ${p.title}`}
+                          title="Extract units and topics into Syllabus tracker"
+                        >
+                          <Sparkles size={14} />
+                          Extract Syllabus
+                        </button>
+                      )}
                       <a
                         className="icon-button"
                         href={fileUrl(p.id, true)}
@@ -465,8 +456,8 @@ export default function PastPapers({
 function BookIcon() {
   return <FileText size={18} />;
 }
-function suggestions(workspace: WorkspaceState, semester: number) {
-  const seen = new Set<string>();
+function suggestions(workspace, semester) {
+  const seen = new Set();
   return workspace.sessions
     .filter((s) => s.semester === semester)
     .flatMap((s) => s.state.subjects)
@@ -477,15 +468,7 @@ function suggestions(workspace: WorkspaceState, semester: number) {
       return true;
     });
 }
-function MetadataFields({
-  metadata,
-  setMetadata,
-  workspace,
-}: {
-  metadata: PaperMetadata;
-  setMetadata: (m: PaperMetadata) => void;
-  workspace: WorkspaceState;
-}) {
+function MetadataFields({ metadata, setMetadata, workspace }) {
   const subs = suggestions(workspace, metadata.semester);
   return (
     <>
@@ -569,11 +552,11 @@ function MetadataFields({
             onChange={(e) =>
               setMetadata({
                 ...metadata,
-                paperType: e.target.value as PaperMetadata["paperType"],
+                paperType: e.target.value,
               })
             }
           >
-            {["Regular", "Partial", "Other"].map((t) => (
+            {["Regular", "Partial", "Other", "Syllabus"].map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
@@ -582,13 +565,6 @@ function MetadataFields({
     </>
   );
 }
-
-type QueueItem = {
-  id: string;
-  file: File;
-  status: "ready" | "uploading" | "done" | "error";
-  error?: string;
-};
 function UploadDialog({
   workspace,
   semester,
@@ -596,15 +572,8 @@ function UploadDialog({
   onClose,
   onBusy,
   onSaved,
-}: {
-  workspace: WorkspaceState;
-  semester: number;
-  initialSubject: string;
-  onClose: () => void;
-  onBusy: (b: boolean) => void;
-  onSaved: (count: number, semester: number) => void;
 }) {
-  const [metadata, setMetadata] = useState<PaperMetadata>({
+  const [metadata, setMetadata] = useState({
       semester,
       title: "",
       subjectName: initialSubject,
@@ -614,15 +583,15 @@ function UploadDialog({
       examYear: "",
       paperType: "Regular",
     }),
-    [items, setItems] = useState<QueueItem[]>([]),
+    [items, setItems] = useState([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [dragging, setDragging] = useState(false);
-  const controller = useRef<AbortController | null>(null),
+  const controller = useRef(null),
     cancelled = useRef(false),
-    input = useRef<HTMLInputElement>(null);
+    input = useRef(null);
   useEffect(() => {
-    function unload(e: BeforeUnloadEvent) {
+    function unload(e) {
       if (controller.current) {
         e.preventDefault();
         e.returnValue = "";
@@ -634,7 +603,7 @@ function UploadDialog({
       window.removeEventListener("beforeunload", unload);
     };
   }, []);
-  function choose(files: File[]) {
+  function choose(files) {
     if (busy) return;
     setError("");
     if (files.length > MAX_PAPER_BATCH) {
@@ -694,7 +663,7 @@ function UploadDialog({
           body: form,
           signal: ctrl.signal,
         });
-        const result = (await r.json()) as { error?: string };
+        const result = await r.json();
         if (!r.ok) throw Error(result.error || "Upload failed. Please retry.");
         saved++;
         setItems((xs) =>
@@ -709,7 +678,7 @@ function UploadDialog({
                   status: "error",
                   error: ctrl.signal.aborted
                     ? "Upload interrupted. Retry to check or save this file."
-                    : (e as Error).message,
+                    : e.message,
                 }
               : x,
           ),
@@ -865,20 +834,8 @@ function UploadDialog({
     </Dialog>
   );
 }
-function EditPaperDialog({
-  paper,
-  workspace,
-  busy,
-  onClose,
-  onSave,
-}: {
-  paper: BoardPaper;
-  workspace: WorkspaceState;
-  busy: boolean;
-  onClose: () => void;
-  onSave: (metadata: PaperMetadata) => Promise<boolean>;
-}) {
-  const [metadata, setMetadata] = useState<PaperMetadata>({
+function EditPaperDialog({ paper, workspace, busy, onClose, onSave }) {
+  const [metadata, setMetadata] = useState({
       semester: paper.semester,
       title: paper.title,
       subjectName: paper.subjectName,

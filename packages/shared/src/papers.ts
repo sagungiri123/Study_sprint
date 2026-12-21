@@ -10,7 +10,7 @@ export const paperMetadataSchema = z
     subjectName: z.string().trim().max(100),
     courseCode: z.string().trim().max(30),
     examYear: z.string().trim().max(30),
-    paperType: z.enum(["Regular", "Partial", "Other"]),
+    paperType: z.enum(["Regular", "Partial", "Other", "Syllabus"]),
   })
   .strict();
 export type PaperMetadata = z.infer<typeof paperMetadataSchema>;

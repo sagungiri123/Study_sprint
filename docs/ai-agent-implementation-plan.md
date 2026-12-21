@@ -128,7 +128,7 @@ When a user chats with the AI, the server injects:
 - [x] Support paper summarization, topic extraction, and high-yield question identification.
 
 ### Phase 3: Copilot UI & Frontend Streaming
-- [x] Build `<AiCopilot />` floating component in `apps/web/app/ai-copilot.tsx`.
+- [x] Build `<AiCopilot />` floating component in `apps/web/app/ai-copilot.jsx`.
 - [x] Connect chat stream using Fetch + ReadableStream reader.
 - [x] Add quick-prompt buttons on the Past Papers and Today's Plan tabs.
 

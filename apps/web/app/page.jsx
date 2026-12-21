@@ -4,7 +4,7 @@ import Planner from "./planner";
 export const dynamic = "force-dynamic";
 export default async function Home() {
   const cookie = (await headers()).get("cookie") || "";
-  let user: { id: string; name: string; email: string } | undefined;
+  let user;
   try {
     const response = await fetch(
       `${process.env.API_PROXY_ORIGIN || "http://127.0.0.1:4000"}/api/auth/me`,

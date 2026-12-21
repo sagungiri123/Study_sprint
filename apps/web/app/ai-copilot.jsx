@@ -1,5 +1,4 @@
 "use client";
-
 import React, { useState, useEffect, useRef } from "react";
 import {
   Sparkles,
@@ -12,84 +11,38 @@ import {
   FileText,
   AlertCircle,
   Check,
-  ChevronRight,
   Zap,
   Loader2,
-  BookOpen,
+  ListChecks,
 } from "lucide-react";
-import type { WorkspaceState, Block, SubjectId } from "@studysprint/shared/planner";
-import type { BoardPaper } from "@studysprint/shared/papers";
-
-export type SuggestedBlock = {
-  subject: string;
-  title: string;
-  minutes: number;
-  kind: "Learn" | "Practise" | "Recall" | "Past paper";
-  reason: string;
-};
-
-export type SuggestedPlanResult = {
-  summary: string;
-  rationale: string;
-  blocks: SuggestedBlock[];
-};
-
-export type PaperAnalysisResult = {
-  summary: string;
-  difficulty: "Easy" | "Moderate" | "Challenging";
-  highYieldTopics: string[];
-  keyQuestions: Array<{ question: string; topic?: string; marks?: number }>;
-  studyRecommendations: string[];
-};
-
-export type ChatItem = {
-  id: string;
-  role: "user" | "assistant" | "system";
-  content: string;
-  plan?: SuggestedPlanResult;
-  analysis?: PaperAnalysisResult;
-  applied?: boolean;
-};
-
-type Props = {
-  workspace: WorkspaceState;
-  activeView: string;
-  todayDate: string;
-  selectedPaper?: BoardPaper | null;
-  onClearSelectedPaper?: () => void;
-  onApplyPlan: (blocks: SuggestedBlock[], targetDate: string) => void;
-  onApplyRoutine?: (dates: Record<string, string>, examTime?: string) => void;
-};
-
 export default function AiCopilot({
   workspace,
   activeView,
   todayDate,
   selectedPaper,
   onClearSelectedPaper,
+  selectedSyllabusPaper,
+  onClearSelectedSyllabusPaper,
   onApplyPlan,
+  onApplySyllabus,
   onApplyRoutine,
-}: Props) {
+}) {
   const [isOpen, setIsOpen] = useState(false);
-  const [status, setStatus] = useState<{
-    configured: boolean;
-    provider: string;
-  } | null>(null);
-  const [messages, setMessages] = useState<ChatItem[]>([
+  const [status, setStatus] = useState(null);
+  const [messages, setMessages] = useState([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Hello! I am your Study Sprint AI Copilot. I can optimize your daily study routine, analyze past papers with vision, and guide you on high-yield exam topics. How can I help you prepare today?",
+        "Hello! I am your Study Sprint AI Copilot. I can automatically read and summarize your uploaded past papers and syllabus, optimize your daily study routine, and highlight high-yield exam topics. How can I help you prepare today?",
     },
   ]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [planLoading, setPlanLoading] = useState(false);
   const [analyzingPaper, setAnalyzingPaper] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
   // Check AI configuration status
   useEffect(() => {
     fetch("/api/ai/status")
@@ -97,10 +50,9 @@ export default function AiCopilot({
       .then((data) => setStatus(data))
       .catch(() => setStatus({ configured: false, provider: "error" }));
   }, []);
-
   // Keyboard shortcut Ctrl+/ to toggle Copilot
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "/") {
         e.preventDefault();
         setIsOpen((prev) => !prev);
@@ -109,7 +61,6 @@ export default function AiCopilot({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
-
   // When selectedPaper is set externally, open the drawer and prompt analysis
   useEffect(() => {
     if (selectedPaper) {
@@ -117,45 +68,44 @@ export default function AiCopilot({
       handleAnalyzePaper(selectedPaper);
     }
   }, [selectedPaper]);
-
+  // When selectedSyllabusPaper is set externally, open the drawer and extract units/topics
+  useEffect(() => {
+    if (selectedSyllabusPaper) {
+      setIsOpen(true);
+      handleExtractSyllabus(selectedSyllabusPaper);
+    }
+  }, [selectedSyllabusPaper]);
   // Auto-scroll messages
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [messages, streaming, isOpen]);
-
   // Focus input when opening
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 150);
     }
   }, [isOpen]);
-
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (textToSend) => {
     const content = (textToSend || input).trim();
     if (!content || streaming) return;
-
-    const userMessage: ChatItem = {
+    const userMessage = {
       id: "u-" + Date.now(),
       role: "user",
       content,
     };
-
     const nextMessages = [...messages, userMessage];
     setMessages(nextMessages);
     setInput("");
     setStreaming(true);
-
     const assistantId = "a-" + Date.now();
-    const assistantMessage: ChatItem = {
+    const assistantMessage = {
       id: assistantId,
       role: "assistant",
       content: "",
     };
-
     setMessages([...nextMessages, assistantMessage]);
-
     try {
       const response = await fetch("/api/ai/chat", {
         method: "POST",
@@ -168,7 +118,6 @@ export default function AiCopilot({
           context: { activeTab: activeView },
         }),
       });
-
       if (!response.ok) {
         let errMessage = `Error ${response.status}: Failed to reach AI service.`;
         try {
@@ -177,31 +126,24 @@ export default function AiCopilot({
         } catch {}
         throw new Error(errMessage);
       }
-
       if (!response.body) {
         throw new Error("No response body received from server.");
       }
-
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8");
       let buffer = "";
       let accumulatedText = "";
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
-
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith("data:")) continue;
-
           const dataStr = trimmed.slice(5).trim();
           if (dataStr === "[DONE]") break;
-
           try {
             const parsed = JSON.parse(dataStr);
             if (parsed.text) {
@@ -234,7 +176,7 @@ export default function AiCopilot({
                 ...msg,
                 content:
                   msg.content ||
-                  `Sorry, I encountered an error: ${(err as Error).message}`,
+                  `Sorry, I encountered an error: ${err.message}`,
               }
             : msg,
         ),
@@ -243,18 +185,15 @@ export default function AiCopilot({
       setStreaming(false);
     }
   };
-
   const handleGeneratePlan = async (minutes = 240) => {
     if (planLoading) return;
     setPlanLoading(true);
-
-    const promptUserMsg: ChatItem = {
+    const promptUserMsg = {
       id: "u-" + Date.now(),
       role: "user",
       content: `Please generate an optimal study routine for today (${minutes} minutes) based on my upcoming exams.`,
     };
     setMessages((prev) => [...prev, promptUserMsg]);
-
     try {
       const res = await fetch("/api/ai/suggest-plan", {
         method: "POST",
@@ -264,21 +203,17 @@ export default function AiCopilot({
           targetDate: todayDate,
         }),
       });
-
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         throw new Error(errJson.error || "Failed to generate schedule.");
       }
-
-      const { plan } = (await res.json()) as { plan: SuggestedPlanResult };
-
-      const assistantMsg: ChatItem = {
+      const { plan } = await res.json();
+      const assistantMsg = {
         id: "a-plan-" + Date.now(),
         role: "assistant",
         content: `Here is your customized **${minutes}-minute study schedule** for today:\n\n**${plan.summary}**\n*${plan.rationale}*`,
         plan,
       };
-
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (error) {
       setMessages((prev) => [
@@ -286,47 +221,38 @@ export default function AiCopilot({
         {
           id: "a-err-" + Date.now(),
           role: "assistant",
-          content: `Unable to generate routine: ${(error as Error).message}`,
+          content: `Unable to generate routine: ${error.message}`,
         },
       ]);
     } finally {
       setPlanLoading(false);
     }
   };
-
-  const handleAnalyzePaper = async (paper: BoardPaper) => {
+  const handleAnalyzePaper = async (paper) => {
     if (analyzingPaper) return;
     setAnalyzingPaper(true);
-
-    const userMsg: ChatItem = {
+    const userMsg = {
       id: "u-" + Date.now(),
       role: "user",
       content: `Analyze past paper: "${paper.title}" (${paper.subjectName || paper.courseCode}, ${paper.examYear || ""}).`,
     };
     setMessages((prev) => [...prev, userMsg]);
-
     try {
       const res = await fetch(`/api/ai/papers/${paper.id}/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         throw new Error(errJson.error || "Failed to analyze paper.");
       }
-
-      const { analysis } = (await res.json()) as {
-        analysis: PaperAnalysisResult;
-      };
-
-      const assistantMsg: ChatItem = {
+      const { analysis } = await res.json();
+      const assistantMsg = {
         id: "a-paper-" + Date.now(),
         role: "assistant",
         content: `### 📄 Multimodal Analysis: ${paper.title}\n\n**Difficulty:** \`${analysis.difficulty}\`\n\n${analysis.summary}`,
         analysis,
       };
-
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       setMessages((prev) => [
@@ -334,7 +260,7 @@ export default function AiCopilot({
         {
           id: "a-err-" + Date.now(),
           role: "assistant",
-          content: `Paper analysis failed: ${(err as Error).message}`,
+          content: `Paper analysis failed: ${err.message}`,
         },
       ]);
     } finally {
@@ -342,15 +268,70 @@ export default function AiCopilot({
       onClearSelectedPaper?.();
     }
   };
-
-  const applyPlanToToday = (msgId: string, plan: SuggestedPlanResult) => {
+  const handleExtractSyllabus = async (paper) => {
+    if (analyzingPaper) return;
+    setAnalyzingPaper(true);
+    const userMsg = {
+      id: "u-" + Date.now(),
+      role: "user",
+      content: `Extract syllabus units & topics from: "${paper.title}" (${paper.subjectName || paper.courseCode || "Subject"}).`,
+    };
+    setMessages((prev) => [...prev, userMsg]);
+    try {
+      const res = await fetch(`/api/ai/papers/${paper.id}/extract-syllabus`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || "Failed to extract syllabus.");
+      }
+      const { syllabus } = await res.json();
+      const totalTopics = (syllabus.units || []).reduce(
+        (sum, u) => sum + (u.topics?.length || 0),
+        0,
+      );
+      const assistantMsg = {
+        id: "a-syl-" + Date.now(),
+        role: "assistant",
+        content: `### 📚 Extracted Syllabus: ${syllabus.subjectName}\n\nFound **${syllabus.units?.length || 0} units** and **${totalTopics} topics**.\n\n${syllabus.summary || ""}`,
+        syllabus,
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: "a-err-" + Date.now(),
+          role: "assistant",
+          content: `Syllabus extraction failed: ${err.message}`,
+        },
+      ]);
+    } finally {
+      setAnalyzingPaper(false);
+      onClearSelectedSyllabusPaper?.();
+    }
+  };
+  const applyPlanToToday = (msgId, plan) => {
     onApplyPlan(plan.blocks, todayDate);
     setMessages((prev) =>
       prev.map((m) => (m.id === msgId ? { ...m, applied: true } : m)),
     );
   };
-
+  const applySyllabusToWorkspace = (msgId, syllabus) => {
+    onApplySyllabus?.(syllabus);
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, applied: true } : m)),
+    );
+  };
   const quickChips = [
+    {
+      label: "📄 Summarize my papers",
+      action: () =>
+        handleSendMessage(
+          "Summarize my uploaded past papers and highlight the most repeated/high-yield topics from my syllabus.",
+        ),
+    },
     {
       label: "🪄 Plan my 4 hours",
       action: () => handleGeneratePlan(240),
@@ -374,7 +355,6 @@ export default function AiCopilot({
         ),
     },
   ];
-
   return (
     <>
       {/* Floating Trigger Button */}
@@ -393,10 +373,7 @@ export default function AiCopilot({
 
       {/* Slide-over Drawer Backdrop */}
       {isOpen && (
-        <div
-          className="ai-copilot-backdrop"
-          onClick={() => setIsOpen(false)}
-        />
+        <div className="ai-copilot-backdrop" onClick={() => setIsOpen(false)} />
       )}
 
       {/* Slide-over Copilot Drawer */}
@@ -413,12 +390,10 @@ export default function AiCopilot({
               </span>
               <h3>Study Sprint Copilot</h3>
               <span
-                className={`ai-provider-badge ${
-                  status?.configured ? "ready" : "unconfigured"
-                }`}
+                className={`ai-provider-badge ${status?.configured ? "ready" : "unconfigured"}`}
               >
                 {status?.provider === "groq"
-                  ? "Groq Qwen 27B"
+                  ? "Groq AI"
                   : status?.provider === "ollama"
                     ? "Ollama Local"
                     : "Open-Source"}
@@ -485,9 +460,7 @@ export default function AiCopilot({
           {messages.map((msg) => (
             <div
               key={msg.id}
-              className={`ai-message-bubble ${
-                msg.role === "user" ? "user" : "assistant"
-              }`}
+              className={`ai-message-bubble ${msg.role === "user" ? "user" : "assistant"}`}
             >
               <div className="ai-message-avatar">
                 {msg.role === "user" ? <User size={14} /> : <Bot size={14} />}
@@ -528,7 +501,7 @@ export default function AiCopilot({
                       ) : (
                         <button
                           className="button primary small"
-                          onClick={() => applyPlanToToday(msg.id, msg.plan!)}
+                          onClick={() => applyPlanToToday(msg.id, msg.plan)}
                         >
                           <Zap size={14} />
                           Apply to Today ({todayDate})
@@ -582,6 +555,58 @@ export default function AiCopilot({
                     )}
                   </div>
                 )}
+
+                {/* Structured Extracted Syllabus Action Card */}
+                {msg.syllabus && msg.syllabus.units?.length > 0 && (
+                  <div className="ai-action-card plan-card">
+                    <div className="ai-card-header">
+                      <ListChecks size={16} />
+                      <h4>
+                        Extracted Units ({msg.syllabus.subjectName}
+                        {msg.syllabus.courseCode
+                          ? ` · ${msg.syllabus.courseCode}`
+                          : ""}
+                        )
+                      </h4>
+                    </div>
+                    <ul className="ai-plan-blocks-list">
+                      {msg.syllabus.units.map((u, uidx) => (
+                        <li key={uidx} className="ai-plan-block-item">
+                          <span className="block-kind-tag">
+                            {u.topics?.length || 0} topics
+                          </span>
+                          <div className="block-details">
+                            <strong>{u.title}</strong>
+                            <small>
+                              {(u.topics || [])
+                                .slice(0, 4)
+                                .map((t) => `${t.title}${t.high ? "★" : ""}`)
+                                .join(", ")}
+                              {(u.topics || []).length > 4 ? "…" : ""}
+                            </small>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="ai-card-actions">
+                      {msg.applied ? (
+                        <span className="applied-pill">
+                          <Check size={14} /> Added to Syllabus Tracker
+                        </span>
+                      ) : (
+                        <button
+                          className="button primary small"
+                          onClick={() =>
+                            applySyllabusToWorkspace(msg.id, msg.syllabus)
+                          }
+                        >
+                          <Zap size={14} />
+                          Add to Syllabus Tracker
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -633,4 +658,3 @@ export default function AiCopilot({
     </>
   );
 }
-

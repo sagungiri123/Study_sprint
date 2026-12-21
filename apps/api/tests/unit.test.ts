@@ -205,6 +205,27 @@ test("invalid OAuth state, cancellation, blocked accounts and replay fail safely
     .get(allowed.callback.pathname + allowed.callback.search)
     .expect(302);
   assert.match(replay.headers.location, /invalid_state/);
+
+  // Mismatched forwarded host redirects to canonical WEB_ORIGIN before setting OAuth cookie
+  const mismatch = await request(app)
+    .get("/api/auth/google")
+    .set("x-forwarded-host", "127.0.0.1:3000")
+    .expect(302);
+  assert.equal(mismatch.headers.location, `${origin}/api/auth/google`);
+
+  // Starting a second OAuth flow (e.g. double click / second tab) keeps the first flow valid, while still blocking replay
+  const multi = request.agent(app);
+  const firstStart = await multi.get("/api/auth/google").expect(302);
+  await multi.get("/api/auth/google").expect(302);
+  const firstCallback = new URL(firstStart.headers.location);
+  const firstRes = await multi
+    .get(firstCallback.pathname + firstCallback.search)
+    .expect(302);
+  assert.equal(firstRes.headers.location, origin + "/");
+  const firstReplay = await multi
+    .get(firstCallback.pathname + firstCallback.search)
+    .expect(302);
+  assert.match(firstReplay.headers.location, /invalid_state/);
 });
 test("planner state persists per user and stale revisions are rejected", async () => {
   const { app } = context(),
@@ -631,4 +652,149 @@ test("suggest-plan endpoint returns structured study schedule", async () => {
   assert.equal(res.body.plan.summary, "Planned study session");
   assert.equal(res.body.plan.blocks.length, 1);
   assert.equal(res.body.plan.blocks[0].kind, "Learn");
+});
+
+test("AI chat automatically hydrates uploaded past papers, syllabus documents, and active semester syllabus", async () => {
+  const { app, ai, config, data } = context();
+  const { agent } = await signIn(app);
+
+  // Save a v2 workspace with active semester 4 subjects & units
+  const ws = freshWorkspace();
+  await agent
+    .put("/api/planner")
+    .set("Origin", config.WEB_ORIGIN)
+    .send({ state: ws, revision: 0 })
+    .expect(200);
+
+  // Upload a past paper PDF, a syllabus PDF, and a PNG scan
+  const paperPdf = Buffer.from(
+    "%PDF-1.4\nBT (Q1. Explain Banker Algorithm and Deadlocks) Tj ET\n%%EOF",
+  );
+  const paperId = crypto.randomUUID();
+  await upload(agent, paperId, "os-2081.pdf", paperPdf, {
+    semester: "4",
+    title: "OS 2081 Board Paper",
+    subjectName: "Operating System",
+    courseCode: "CACS251",
+    examYear: "2081 BS",
+    paperType: "Regular",
+  }).expect(201);
+
+  const syllabusId = crypto.randomUUID();
+  await upload(agent, syllabusId, "os-syllabus.pdf", paperPdf, {
+    semester: "4",
+    title: "OS Official Syllabus",
+    subjectName: "Operating System",
+    courseCode: "CACS251",
+    examYear: "",
+    paperType: "Syllabus",
+  }).expect(201);
+
+  const pngBytes = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
+  ]);
+  const scanId = crypto.randomUUID();
+  await upload(agent, scanId, "os-scan.png", pngBytes, {
+    semester: "4",
+    title: "OS 2080 Scan",
+    subjectName: "Operating System",
+    courseCode: "CACS251",
+    examYear: "2080 BS",
+    paperType: "Regular",
+  }).expect(201);
+
+  // Asking the chat agent to summarize injects PDF text directly (0 extra LLM calls) and auto-analyzes uncached image scan
+  const chatRes = await agent
+    .post("/api/ai/chat")
+    .set("Origin", config.WEB_ORIGIN)
+    .send({
+      messages: [
+        {
+          role: "user",
+          content: "Summarize my uploaded past papers and syllabus",
+        },
+      ],
+      context: { activeTab: "papers" },
+    })
+    .expect(200);
+
+  assert.ok(chatRes.text.includes("data: [DONE]"));
+  assert.deepEqual(ai.analyzedPapers, ["OS 2080 Scan"]);
+  assert.equal(ai.lastContext?.activeSemester, 4);
+  assert.ok(
+    (ai.lastContext?.subjects?.length || 0) > 0 &&
+      (ai.lastContext?.subjects?.[0]?.units?.length || 0) > 0,
+  );
+  const systemMsg = ai.messagesReceived[0][0].content as string;
+  assert.ok(systemMsg.includes("OS 2081 Board Paper"));
+  assert.ok(systemMsg.includes("OS Official Syllabus"));
+  assert.ok(systemMsg.includes("Analyzed OS 2080 Scan"));
+  assert.ok(systemMsg.includes("Q1. Explain Banker Algorithm and Deadlocks"));
+  assert.ok(systemMsg.includes("Operating System"));
+
+  // Cached image analysis is persisted in Paper record so a second chat turn does not re-analyze
+  const storedScan = data.papers.get(scanId);
+  assert.equal(storedScan?.aiAnalysis?.summary, "Analyzed OS 2080 Scan");
+  await agent
+    .post("/api/ai/chat")
+    .set("Origin", config.WEB_ORIGIN)
+    .send({
+      messages: [{ role: "user", content: "Summarize my past papers again" }],
+    })
+    .expect(200);
+  assert.equal(ai.analyzedPapers.length, 1);
+
+  // Extract-syllabus endpoint parses stored syllabus document directly
+  const sylRes = await agent
+    .post(`/api/ai/papers/${syllabusId}/extract-syllabus`)
+    .set("Origin", config.WEB_ORIGIN)
+    .expect(200);
+  assert.equal(sylRes.body.syllabus.subjectName, "Operating System");
+  assert.equal(sylRes.body.syllabus.units[0].title, "Unit 1: Process Management");
+});
+
+test("Groq AI service automatically falls back to another model on 429 rate limit", async (t) => {
+  const ai = createAiService(testConfig());
+  const requestedModels: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: any, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/models")) {
+      return new Response(
+        JSON.stringify({
+          data: [
+            { id: "qwen/qwen3.8-27b", active: true },
+            { id: "llama-3.1-8b-instant", active: true },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    const body = JSON.parse(String(init?.body || "{}"));
+    requestedModels.push(body.model);
+    if (body.model === "qwen/qwen3.8-27b") {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message: "Rate limit reached",
+            code: "rate_limit_exceeded",
+          },
+        }),
+        { status: 429, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(
+      'data: {"choices":[{"delta":{"content":"Fallback OK"}}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+  });
+
+  const chunks: string[] = [];
+  await ai.streamChat([{ role: "user", content: "Summarize" }], (c) =>
+    chunks.push(c),
+  );
+  assert.deepEqual(requestedModels, [
+    "qwen/qwen3.8-27b",
+    "llama-3.1-8b-instant",
+  ]);
+  assert.equal(chunks.join(""), "Fallback OK");
 });
